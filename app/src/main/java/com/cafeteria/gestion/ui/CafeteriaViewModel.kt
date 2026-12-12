@@ -104,7 +104,20 @@ class CafeteriaViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun clearMessage() { state.value = state.value.copy(message = null, error = null) }
     fun showError(message: String) { state.value = state.value.copy(error = message, message = null) }
-    fun setScreen(screen: String) { state.value = state.value.copy(screen = screen, message = null, error = null) }
+    fun setScreen(screen: String) {
+        val enteringInventory = screen == SCREEN_PRODUCTS && state.value.screen != SCREEN_PRODUCTS
+        state.value = state.value.copy(
+            screen = screen,
+            search = if (enteringInventory) "" else state.value.search,
+            category = if (enteringInventory) "Todas" else state.value.category,
+            message = null,
+            error = null
+        )
+
+        // Inventory must always be refreshed when it is opened. The initial background
+        // refresh can be skipped during a weak connection or can fail before login settles.
+        if (enteringInventory && !state.value.busy) refreshProducts()
+    }
     fun setSearch(value: String) { state.value = state.value.copy(search = value) }
     fun setCategory(value: String) { state.value = state.value.copy(category = value) }
     fun setSort(value: String) { state.value = state.value.copy(sortBy = value) }
@@ -202,9 +215,17 @@ class CafeteriaViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun refreshProducts() = runBusy("No se pudo actualizar el catálogo.") {
+    fun refreshProducts() = runBusy("No se pudo actualizar el inventario.") {
         val list = repository.refreshProducts()
-        state.value = state.value.copy(products = list, message = "Catálogo actualizado.")
+        val activeCount = list.count { it.active }
+        state.value = state.value.copy(
+            products = list,
+            message = if (activeCount == 1) {
+                "Inventario actualizado: 1 producto activo."
+            } else {
+                "Inventario actualizado: $activeCount productos activos."
+            }
+        )
     }
 
     private suspend fun refreshProductsQuietly() {
