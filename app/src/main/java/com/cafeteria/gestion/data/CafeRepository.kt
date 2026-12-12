@@ -1672,16 +1672,6 @@ class CafeRepository(
         }
     }
 
-    suspend fun registerPushToken(token: String, deviceId: String) {
-        if (!apiClient.isConfigured) throw ApiNotConfiguredException()
-        val response = apiClient.service().registerPushToken(mapOf(
-            "token" to token,
-            "deviceId" to deviceId,
-            "platform" to "ANDROID"
-        ))
-        if (!response.isSuccessful) throw apiError(response.code(), response.errorBody()?.string())
-    }
-
     suspend fun applySyncStockFromServer() {
         // Keep local deductions while any sale is unresolved, including rejected rows awaiting review.
         if (queue.getUnresolved().isNotEmpty() || productQueue.getUnresolved().isNotEmpty() || adminQueue.getUnresolved().isNotEmpty()) return

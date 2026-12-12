@@ -79,18 +79,9 @@ jobs:
       - name: Build debug APK
         env:
           API_BASE_URL: ${{ vars.API_BASE_URL || 'https://yuribackend.onrender.com/' }}
-          FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
-          FIREBASE_APP_ID: ${{ secrets.FIREBASE_APP_ID }}
-          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
-          FIREBASE_SENDER_ID: ${{ secrets.FIREBASE_SENDER_ID }}
         run: |
           set -euo pipefail
-          gradle --no-daemon assembleDebug \
-            -PAPI_BASE_URL="${API_BASE_URL}" \
-            -PFIREBASE_API_KEY="${FIREBASE_API_KEY}" \
-            -PFIREBASE_APP_ID="${FIREBASE_APP_ID}" \
-            -PFIREBASE_PROJECT_ID="${FIREBASE_PROJECT_ID}" \
-            -PFIREBASE_SENDER_ID="${FIREBASE_SENDER_ID}"
+          gradle --no-daemon assembleDebug -PAPI_BASE_URL="${API_BASE_URL}"
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
@@ -103,10 +94,6 @@ jobs:
         id: release
         env:
           API_BASE_URL: ${{ vars.API_BASE_URL || 'https://yuribackend.onrender.com/' }}
-          FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
-          FIREBASE_APP_ID: ${{ secrets.FIREBASE_APP_ID }}
-          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
-          FIREBASE_SENDER_ID: ${{ secrets.FIREBASE_SENDER_ID }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -124,12 +111,7 @@ jobs:
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/cafeteria-release.jks"
           keytool -list -keystore "$RUNNER_TEMP/cafeteria-release.jks" -alias "$ANDROID_KEY_ALIAS" -storepass "$ANDROID_KEYSTORE_PASSWORD" >/dev/null
           export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/cafeteria-release.jks"
-          gradle --no-daemon assembleRelease \
-            -PAPI_BASE_URL="${API_BASE_URL}" \
-            -PFIREBASE_API_KEY="${FIREBASE_API_KEY}" \
-            -PFIREBASE_APP_ID="${FIREBASE_APP_ID}" \
-            -PFIREBASE_PROJECT_ID="${FIREBASE_PROJECT_ID}" \
-            -PFIREBASE_SENDER_ID="${FIREBASE_SENDER_ID}"
+          gradle --no-daemon assembleRelease -PAPI_BASE_URL="${API_BASE_URL}"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
           echo "release_available=true" >> "$GITHUB_OUTPUT"
           echo "Release APK firmado y verificado con la clave permanente configurada."

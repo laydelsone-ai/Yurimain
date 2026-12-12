@@ -22,10 +22,6 @@ android {
         fun configValue(name: String): String = providers.gradleProperty(name).orElse("").get()
         fun quotedConfig(name: String) = "\"${configValue(name).replace("\\", "\\\\").replace("\"", "\\\"")}\""
         buildConfigField("String", "API_BASE_URL", quotedConfig("API_BASE_URL"))
-        buildConfigField("String", "FIREBASE_API_KEY", quotedConfig("FIREBASE_API_KEY"))
-        buildConfigField("String", "FIREBASE_APP_ID", quotedConfig("FIREBASE_APP_ID"))
-        buildConfigField("String", "FIREBASE_PROJECT_ID", quotedConfig("FIREBASE_PROJECT_ID"))
-        buildConfigField("String", "FIREBASE_SENDER_ID", quotedConfig("FIREBASE_SENDER_ID"))
     }
 
     signingConfigs {
@@ -102,7 +98,6 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.4.1")
     implementation("androidx.camera:camera-view:1.4.1")
     implementation("com.google.zxing:core:3.5.3")
-    implementation("com.google.firebase:firebase-messaging:24.1.0")
 
     testImplementation("junit:junit:4.13.2")
 }

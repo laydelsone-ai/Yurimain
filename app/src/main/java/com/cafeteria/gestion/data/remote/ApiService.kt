@@ -102,9 +102,6 @@ interface ApiService {
     @POST("api/v1/inventory/adjustments")
     suspend fun createInventoryAdjustment(@Body body: InventoryAdjustmentRequest): Response<ApiEnvelope<ProductDto>>
 
-    @POST("api/v1/devices/push-token")
-    suspend fun registerPushToken(@Body body: Map<String, String>): Response<ApiEnvelope<Boolean>>
-
     @POST("api/v1/stations")
     suspend fun registerLocalStation(@Body body: LocalStationRegistrationRequest): Response<ApiEnvelope<LocalStationDto>>
 
