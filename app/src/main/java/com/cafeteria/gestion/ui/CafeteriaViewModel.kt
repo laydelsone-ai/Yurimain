@@ -93,7 +93,6 @@ class CafeteriaViewModel(application: Application) : AndroidViewModel(applicatio
             } else {
                 refreshAll()
             }
-            if (savedSession != null && (savedSession.role == Roles.OWNER || savedSession.role == Roles.WORKER)) app.registerPushTokenIfConfigured()
         }
         viewModelScope.launch {
             app.settingsStore.settings.collect { settings ->
@@ -115,7 +114,6 @@ class CafeteriaViewModel(application: Application) : AndroidViewModel(applicatio
         require(identifier.isNotBlank()) { "Escribe tu usuario o correo." }
         require(password.isNotBlank()) { "Escribe tu contraseña." }
         val session = repository.login(identifier, password)
-        if (session.role != Roles.CUSTOMER) app.registerPushTokenIfConfigured()
         state.value = state.value.copy(
             session = session,
             screen = when (session.role) {
@@ -154,11 +152,6 @@ class CafeteriaViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun setPalette(value: String) {
         viewModelScope.launch { app.settingsStore.setPalette(value) }
-    }
-
-    fun enableNotifications() {
-        val configured = app.registerPushTokenIfConfigured()
-        state.value = state.value.copy(message = if (configured) "Se solicitó el registro de este teléfono para recibir avisos." else "Las notificaciones todavía necesitan configurar el servicio de mensajería y su conexión con el servidor.")
     }
 
     fun logout() = runBusy("No se pudo cerrar la sesión.") {

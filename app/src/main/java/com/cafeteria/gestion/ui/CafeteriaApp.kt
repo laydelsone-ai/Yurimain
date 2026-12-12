@@ -1,11 +1,8 @@
 package com.cafeteria.gestion.ui
 
 import android.net.Uri
-import android.Manifest
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
-import android.content.pm.PackageManager
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -110,7 +107,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.content.ContextCompat
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -1873,11 +1869,7 @@ private fun AddWorkerDialog(busy: Boolean, onDismiss: () -> Unit, onSave: (Strin
 
 @Composable
 private fun CustomerCatalogScreen(state: CafeteriaUiState, vm: CafeteriaViewModel) {
-    val context = LocalContext.current
-    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted || Build.VERSION.SDK_INT < 33) vm.enableNotifications()
-    }
-    val categories = remember(state.products) {
+        val categories = remember(state.products) {
         listOf("Todas") + state.products.filter { it.active && it.publicVisible }.map { it.categoryName }.distinct().sorted()
     }
     val filtered = state.products.filter {
@@ -1956,23 +1948,6 @@ private fun CustomerCatalogScreen(state: CafeteriaUiState, vm: CafeteriaViewMode
                     border = if (state.category == category) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
                 )
             }
-        }
-
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-                .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f))
-                .clickable {
-                    if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    } else vm.enableNotifications()
-                }
-                .padding(horizontal = 15.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-                Icon(Icons.Outlined.NotificationsActive, null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(19.dp))
-                Spacer(Modifier.width(10.dp))
-                Text("Recibe ofertas y novedades", color = MaterialTheme.colorScheme.onSecondaryContainer, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                Icon(Icons.Outlined.ArrowUpward, null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(15.dp))
         }
 
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
