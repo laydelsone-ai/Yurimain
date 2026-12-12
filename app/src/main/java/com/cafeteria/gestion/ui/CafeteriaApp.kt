@@ -1952,6 +1952,7 @@ private fun SalesScreen(state: CafeteriaUiState, vm: CafeteriaViewModel) {
     var search by remember { mutableStateOf("") }
     var period by remember { mutableStateOf("ALL") }
     var payment by remember { mutableStateOf("ALL") }
+    var workerId by remember { mutableStateOf("ALL") }
     val businessZone = remember(state.session?.businessTimeZone) {
         runCatching { ZoneId.of(state.session?.businessTimeZone ?: "America/Havana") }
             .getOrDefault(ZoneId.of("America/Havana"))
@@ -1979,6 +1980,7 @@ private fun SalesScreen(state: CafeteriaUiState, vm: CafeteriaViewModel) {
             PaymentMethods.TRANSFER_CUP -> sale.paymentMethod == PaymentMethods.TRANSFER_CUP
             else -> true
         }
+        val matchesWorker = workerId == "ALL" || sale.workerId == workerId
         val matchesPeriod = if (periodStart == null || periodEnd == null) {
             true
         } else {
@@ -1988,7 +1990,7 @@ private fun SalesScreen(state: CafeteriaUiState, vm: CafeteriaViewModel) {
                 !saleDate.isBefore(periodStart) && saleDate.isBefore(periodEnd)
             }.getOrDefault(false)
         }
-        matchesSearch && matchesPayment && matchesPeriod
+        matchesSearch && matchesPayment && matchesPeriod && matchesWorker
     }
 
     Column(
@@ -2007,7 +2009,7 @@ private fun SalesScreen(state: CafeteriaUiState, vm: CafeteriaViewModel) {
             onValueChange = { search = it },
             modifier = Modifier.fillMaxWidth(),
             leadingIcon = { Icon(Icons.Outlined.Search, null) },
-            label = { Text("Buscar producto o trabajadora") },
+            label = { Text("Buscar producto o detalle") },
             singleLine = true,
             shape = RoundedCornerShape(16.dp)
         )
@@ -2018,6 +2020,22 @@ private fun SalesScreen(state: CafeteriaUiState, vm: CafeteriaViewModel) {
         ) {
             listOf("ALL" to "Todas", "DAY" to "Hoy", "WEEK" to "Esta semana", "MONTH" to "Este mes").forEach { (value, label) ->
                 FilterChip(selected = period == value, onClick = { period = value }, label = { Text(label) })
+            }
+        }
+        if (state.session?.role == Roles.OWNER) {
+            Text("Trabajadora", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FilterChip(selected = workerId == "ALL", onClick = { workerId = "ALL" }, label = { Text("Todas") })
+                state.team.forEach { member ->
+                    FilterChip(
+                        selected = workerId == member.id,
+                        onClick = { workerId = member.id },
+                        label = { Text(member.displayName, maxLines = 1) }
+                    )
+                }
             }
         }
         Text("Método de pago", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
@@ -2045,7 +2063,7 @@ private fun SalesScreen(state: CafeteriaUiState, vm: CafeteriaViewModel) {
             }
             filteredSales.isEmpty() -> {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    EmptyPanel("No hay operaciones con estos filtros", "Cambia el período, el método de pago o el texto de búsqueda.")
+                    EmptyPanel("No hay operaciones con estos filtros", "Cambia la trabajadora, el período, el método de pago o la búsqueda.")
                 }
             }
             else -> LazyColumn(
