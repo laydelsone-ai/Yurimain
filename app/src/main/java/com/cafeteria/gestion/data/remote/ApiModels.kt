@@ -49,7 +49,8 @@ data class ProductDto(
     val priceVersion: String = "",
     val available: Boolean? = null,
     val inventoryRevision: Long? = null,
-    val active: Boolean = true,
+    // Gson no aplica los valores por defecto de Kotlin cuando falta un campo JSON.
+    val active: Boolean? = null,
     val catalogRevision: Long? = null
 ) {
     /** Public catalog responses carry only availability, never exact stock levels. */
@@ -75,7 +76,7 @@ data class ProductDto(
         priceVersion = priceVersion.ifBlank { updatedAt.orEmpty() },
         stockIsApproximate = publicView,
         inventoryRevision = if (publicView) 0L else inventoryRevision ?: 0L,
-        active = active,
+        active = active ?: true,
         catalogRevision = if (publicView) 0L else catalogRevision ?: 0L
     )
 }
