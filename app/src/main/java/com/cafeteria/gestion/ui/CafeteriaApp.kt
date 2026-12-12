@@ -1012,12 +1012,26 @@ private fun ProductsScreen(state: CafeteriaUiState, vm: CafeteriaViewModel, role
                     ProductCard(
                         product = product,
                         owner = owner,
-                        onClick = { if (owner) editing = product else cartEditing = product },
+                        onClick = {
+                            val untrackedSubunitOnly = product.saleMode == SaleModes.SUBUNIT &&
+                                product.subunitsPerUnit == null && product.stockUnits == 0L
+                            val hasTrackedStock = product.stockUnits > 0L ||
+                                (product.saleMode != SaleModes.UNIT && (product.stockSubunits ?: 0L) > 0L)
+                            if (owner) editing = product
+                            else if (!product.stockIsApproximate && (hasTrackedStock || untrackedSubunitOnly)) cartEditing = product
+                        },
                         onEdit = { editing = product },
                         onAdjust = { adjusting = product },
                         onCount = { counting = product },
                         onDeactivate = { deactivating = product },
-                        onSell = { if (owner) selectedSale = product else cartEditing = product },
+                        onSell = {
+                            val untrackedSubunitOnly = product.saleMode == SaleModes.SUBUNIT &&
+                                product.subunitsPerUnit == null && product.stockUnits == 0L
+                            val hasTrackedStock = product.stockUnits > 0L ||
+                                (product.saleMode != SaleModes.UNIT && (product.stockSubunits ?: 0L) > 0L)
+                            if (owner) selectedSale = product
+                            else if (!product.stockIsApproximate && (hasTrackedStock || untrackedSubunitOnly)) cartEditing = product
+                        },
                         sellLabel = if (owner) "Vender" else "Añadir"
                     )
                 }
@@ -1033,7 +1047,7 @@ private fun ProductsScreen(state: CafeteriaUiState, vm: CafeteriaViewModel, role
             ) {
                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(42.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Outlined.ShoppingCart, null, tint = accentColor())
+                        Icon(Icons.Outlined.PointOfSale, null, tint = accentColor())
                     }
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1144,7 +1158,9 @@ private fun ProductCard(
 ) {
     val untrackedPortionOnly = product.saleMode == SaleModes.SUBUNIT && product.subunitsPerUnit == null && product.stockUnits == 0L
     val low = !product.stockIsApproximate && !untrackedPortionOnly && product.stockUnits <= product.minimumStock
-    val out = !product.stockIsApproximate && !untrackedPortionOnly && product.stockUnits <= 0L
+    val out = !product.stockIsApproximate && !untrackedPortionOnly &&
+        product.stockUnits <= 0L &&
+        (product.saleMode == SaleModes.UNIT || (product.stockSubunits ?: 0L) <= 0L)
     var menu by remember { mutableStateOf(false) }
     Card(
         shape = RoundedCornerShape(20.dp),
@@ -1844,7 +1860,13 @@ private fun CartCheckoutDialog(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Text("Método de pago", style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PaymentChoice("Efectivo", "CUP", method == PaymentMethods.CASH_CUP, true, Modifier.weight(1f)) {
+                    PaymentChoice(
+                        "Efectivo",
+                        if (cashAvailable) "CUP" else "No disponible",
+                        method == PaymentMethods.CASH_CUP,
+                        cashAvailable,
+                        Modifier.weight(1f)
+                    ) {
                         method = PaymentMethods.CASH_CUP
                     }
                     PaymentChoice("Transferencia", if (transferAvailable) "CUP" else "No disponible", method == PaymentMethods.TRANSFER_CUP, transferAvailable, Modifier.weight(1f)) {

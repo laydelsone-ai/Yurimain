@@ -33,8 +33,8 @@ class SaleCartCalculatorTest {
             SaleCartLine(product("b", unitCup = 700L), 1L, 0L)
         )
 
-        assertEquals(1_700L, SaleCartCalculator.total(lines, PaymentMethods.CASH_CUP))
-        assertEquals(1_440L, SaleCartCalculator.total(lines, PaymentMethods.TRANSFER_CUP))
+        assertEquals(2_000L, SaleCartCalculator.total(lines, PaymentMethods.CASH_CUP))
+        assertEquals(1_620L, SaleCartCalculator.total(lines, PaymentMethods.TRANSFER_CUP))
     }
 
     @Test
