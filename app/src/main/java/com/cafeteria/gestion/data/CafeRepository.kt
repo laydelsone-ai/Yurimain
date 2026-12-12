@@ -658,70 +658,114 @@ class CafeRepository(
         unitQuantity: Long,
         subunitQuantity: Long,
         paymentMethod: String
-    ): SaleQueueEntity {
-        val session = sessionStore.getSession() ?: throw IllegalStateException("Tu sesión no está disponible. Conéctate e inicia sesión de nuevo antes de vender.")
-        if (session.role != Roles.WORKER && session.role != Roles.OWNER) throw IllegalStateException("Esta cuenta no tiene permiso para registrar ventas.")
-        require(unitQuantity in 0..1_000_000_000L && subunitQuantity in 0..1_000_000_000L && (unitQuantity > 0 || subunitQuantity > 0)) { "Las cantidades deben estar entre cero y mil millones, y alguna debe ser mayor que cero." }
-        require(paymentMethod in setOf(PaymentMethods.CASH_CUP, PaymentMethods.TRANSFER_CUP)) { "Método de pago no válido." }
+    ): SaleQueueEntity = recordCartSale(
+        listOf(SaleCartLine(expectedProduct, unitQuantity, subunitQuantity)),
+        paymentMethod
+    )
 
-        val product = products.findById(expectedProduct.id) ?: throw IllegalStateException("El producto no está guardado en este teléfono. Conéctate para actualizar el catálogo.")
-        require(!product.stockIsApproximate) { "Este teléfono solo tiene la disponibilidad pública del producto, no el inventario exacto. Conéctate e inicia sesión para descargar las existencias antes de vender sin conexión." }
-        require(
-            product.priceVersion == expectedProduct.priceVersion &&
-                product.saleMode == expectedProduct.saleMode &&
-                product.subunitsPerUnit == expectedProduct.subunitsPerUnit &&
-                product.unitPriceCup == expectedProduct.unitPriceCup &&
-                product.unitPriceTransfer == expectedProduct.unitPriceTransfer &&
-                product.subunitPriceCup == expectedProduct.subunitPriceCup &&
-                product.subunitPriceTransfer == expectedProduct.subunitPriceTransfer
-        ) {
-            "El precio o formato de este producto cambió desde que abriste la venta. Actualiza el catálogo y vuelve a intentarlo."
+    /**
+     * Persists an entire POS checkout as one durable sale event.
+     * Every product deduction and the outbox row are committed atomically in Room.
+     */
+    suspend fun recordCartSale(lines: List<SaleCartLine>, paymentMethod: String): SaleQueueEntity {
+        val session = sessionStore.getSession()
+            ?: throw IllegalStateException("Tu sesión no está disponible. Conéctate e inicia sesión de nuevo antes de vender.")
+        if (session.role != Roles.WORKER && session.role != Roles.OWNER) {
+            throw IllegalStateException("Esta cuenta no tiene permiso para registrar ventas.")
         }
-        require(product.saleMode == SaleModes.BOTH || (product.saleMode == SaleModes.UNIT && subunitQuantity == 0L) || (product.saleMode == SaleModes.SUBUNIT && unitQuantity == 0L)) {
-            "Este producto no admite el formato de cantidad seleccionado."
+        require(lines.isNotEmpty() && lines.size <= 100) { "El carrito debe contener entre 1 y 100 productos diferentes." }
+        require(lines.map { it.product.id }.distinct().size == lines.size) {
+            "Agrupa las cantidades de cada producto en una sola línea."
         }
-        if (unitQuantity > 0) require((product.unitPriceCup ?: 0) > 0) { "El producto no tiene un precio en CUP válido para vender por unidad." }
-        if (subunitQuantity > 0) require((product.subunitPriceCup ?: 0) > 0) { "El producto no tiene un precio CUP configurado para la subunidad." }
-        if (paymentMethod == PaymentMethods.TRANSFER_CUP) {
-            if (unitQuantity > 0) require((product.unitPriceTransfer ?: 0) > 0) { "Este producto no tiene habilitado el pago por transferencia para la unidad." }
-            if (subunitQuantity > 0) require((product.subunitPriceTransfer ?: 0) > 0) { "Este producto no tiene habilitado el pago por transferencia para la subunidad." }
+        require(paymentMethod == PaymentMethods.CASH_CUP || paymentMethod == PaymentMethods.TRANSFER_CUP) {
+            "Método de pago no válido."
         }
 
-        val unitPrice = if (paymentMethod == PaymentMethods.CASH_CUP) product.unitPriceCup ?: 0L else product.unitPriceTransfer ?: 0L
-        val subunitPrice = if (paymentMethod == PaymentMethods.CASH_CUP) product.subunitPriceCup else product.subunitPriceTransfer
-        val total = try {
-            Math.addExact(
-                Math.multiplyExact(unitQuantity, unitPrice),
-                Math.multiplyExact(subunitQuantity, subunitPrice ?: 0L)
+        data class PreparedItem(
+            val product: ProductEntity,
+            val unitQuantity: Long,
+            val subunitQuantity: Long,
+            val itemPayload: SaleItemPayload,
+            val totalCUP: Long
+        )
+
+        val prepared = lines.map { line ->
+            val expectedProduct = line.product
+            val unitQuantity = line.unitQuantity
+            val subunitQuantity = line.subunitQuantity
+            require(
+                unitQuantity in 0..1_000_000_000L &&
+                    subunitQuantity in 0..1_000_000_000L &&
+                    (unitQuantity > 0L || subunitQuantity > 0L)
+            ) { "Las cantidades deben ser válidas y alguna debe ser mayor que cero." }
+
+            val product = products.findById(expectedProduct.id)
+                ?: throw IllegalStateException("El producto no está guardado en este teléfono. Conéctate para actualizar el catálogo.")
+            require(product.active) { "El producto " + product.name + " ya no está disponible." }
+            require(!product.stockIsApproximate) {
+                "Este teléfono no tiene las existencias exactas de " + product.name + ". Conéctate y actualiza el inventario antes de vender."
+            }
+            require(
+                product.priceVersion == expectedProduct.priceVersion &&
+                    product.saleMode == expectedProduct.saleMode &&
+                    product.subunitsPerUnit == expectedProduct.subunitsPerUnit &&
+                    product.unitPriceCup == expectedProduct.unitPriceCup &&
+                    product.unitPriceTransfer == expectedProduct.unitPriceTransfer &&
+                    product.subunitPriceCup == expectedProduct.subunitPriceCup &&
+                    product.subunitPriceTransfer == expectedProduct.subunitPriceTransfer
+            ) {
+                "El precio o formato de " + product.name + " cambió desde que lo añadiste. Actualiza el catálogo y vuelve a intentarlo."
+            }
+            require(
+                product.saleMode == SaleModes.BOTH ||
+                    (product.saleMode == SaleModes.UNIT && subunitQuantity == 0L) ||
+                    (product.saleMode == SaleModes.SUBUNIT && unitQuantity == 0L)
+            ) { "El producto " + product.name + " no admite el formato de cantidad seleccionado." }
+
+            val unitPrice = if (paymentMethod == PaymentMethods.CASH_CUP) product.unitPriceCup ?: 0L else product.unitPriceTransfer ?: 0L
+            val subunitPrice = if (paymentMethod == PaymentMethods.CASH_CUP) product.subunitPriceCup else product.subunitPriceTransfer
+            val itemTotal = SaleCartCalculator.lineTotal(product, unitQuantity, subunitQuantity, paymentMethod)
+            require(itemTotal in 1..maxBusinessInteger) {
+                "El importe de " + product.name + " supera el límite CUP permitido."
+            }
+            PreparedItem(
+                product = product,
+                unitQuantity = unitQuantity,
+                subunitQuantity = subunitQuantity,
+                totalCUP = itemTotal,
+                itemPayload = SaleItemPayload(
+                    productId = product.id,
+                    productName = product.name,
+                    unitName = product.unitName,
+                    subunitName = product.subunitName,
+                    unitQuantity = unitQuantity,
+                    subunitQuantity = subunitQuantity,
+                    subunitsPerUnitSnapshot = product.subunitsPerUnit,
+                    priceVersionSnapshot = product.priceVersion,
+                    unitPriceAppliedCUP = unitPrice,
+                    subunitPriceAppliedCUP = subunitPrice,
+                    totalCUP = itemTotal
+                )
             )
+        }
+
+        val total = try {
+            prepared.fold(0L) { sum, item -> Math.addExact(sum, item.totalCUP) }
         } catch (_: ArithmeticException) {
-            throw IllegalArgumentException("El importe de la venta supera el máximo permitido.")
+            throw IllegalArgumentException("El total de la venta supera el límite permitido.")
         }
         require(total in 1..maxBusinessInteger) { "El total de la venta debe ser mayor que cero y no superar el límite CUP permitido." }
-
-        // Inventory is revalidated inside the Room transaction below. If another local sale wins
-        // the race, the stock calculation is repeated against that new balance before insertion.
 
         val now = OffsetDateTime.now()
         val queueOrderTimestamp = nextQueueOrderTimestamp()
         val saleId = newSaleId()
-        val summaryParts = buildList {
-            if (unitQuantity > 0) add("$unitQuantity ${product.unitName}")
-            if (subunitQuantity > 0) add("$subunitQuantity ${product.subunitName ?: "subunidades"}")
+        val summary = prepared.joinToString("; ") { item ->
+            val quantityParts = buildList {
+                if (item.unitQuantity > 0L) add(item.unitQuantity.toString() + " " + item.product.unitName)
+                if (item.subunitQuantity > 0L) add(item.subunitQuantity.toString() + " " + (item.product.subunitName ?: "subunidades"))
+            }
+            item.product.name + ": " + quantityParts.joinToString(" + ")
         }
-        val item = SaleItemPayload(
-            productId = product.id,
-            productName = product.name,
-            unitName = product.unitName,
-            subunitName = product.subunitName,
-            unitQuantity = unitQuantity,
-            subunitQuantity = subunitQuantity,
-            subunitsPerUnitSnapshot = product.subunitsPerUnit,
-            priceVersionSnapshot = product.priceVersion,
-            unitPriceAppliedCUP = unitPrice,
-            subunitPriceAppliedCUP = subunitPrice,
-            totalCUP = total
-        )
         val payload = SalePayload(
             clientSaleId = saleId,
             soldAt = now.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME),
@@ -730,7 +774,7 @@ class CafeRepository(
             workerId = session.userId,
             workerName = session.displayName,
             paymentMethod = paymentMethod,
-            items = listOf(item),
+            items = prepared.map { it.itemPayload },
             totalCUP = total,
             appVersion = com.cafeteria.gestion.BuildConfig.VERSION_NAME
         )
@@ -740,7 +784,7 @@ class CafeRepository(
             createdAtEpochMs = queueOrderTimestamp,
             workerId = session.userId,
             workerName = session.displayName,
-            summary = "${product.name}: ${summaryParts.joinToString(" + ")}",
+            summary = summary,
             paymentMethod = paymentMethod,
             totalCUP = total,
             payloadJson = gson.toJson(payload),
@@ -748,27 +792,34 @@ class CafeRepository(
             businessId = session.businessId ?: throw IllegalStateException("La cafetería no está identificada.")
         )
 
-        // Save the sale and its stock deduction in one SQLite transaction. Once this returns,
-        // the record survives process death and can be retried with exactly the same event time/ID.
+        // Read the latest stock values in the transaction. If a different local sale
+        // happened after this cart was prepared, stock is recalculated from that balance.
         database.withTransaction {
-            val current = products.findById(product.id) ?: throw IllegalStateException("El producto ya no está disponible en el inventario local.")
-            // Allow stock-only changes caused by another local sale, but do not let a stale dialog
-            // charge an old price or apply an old unit/subunit conversion to a changed product.
-            require(
-                current.priceVersion == product.priceVersion &&
-                    current.saleMode == product.saleMode &&
-                    current.subunitsPerUnit == product.subunitsPerUnit &&
-                    current.unitPriceCup == product.unitPriceCup &&
-                    current.unitPriceTransfer == product.unitPriceTransfer &&
-                    current.subunitPriceCup == product.subunitPriceCup &&
-                    current.subunitPriceTransfer == product.subunitPriceTransfer
-            ) { "El precio o formato del producto cambió. Actualiza el catálogo y vuelve a registrar la venta." }
-            val updatedProduct = calculateUpdatedStock(current, unitQuantity, subunitQuantity).copy(
-                inventoryRevision = Math.addExact(current.inventoryRevision, 1L)
-            )
+            val updatedProducts = prepared.map { item ->
+                val product = item.product
+                val current = products.findById(product.id)
+                    ?: throw IllegalStateException("El producto " + product.name + " ya no está disponible en el inventario local.")
+                require(current.active && !current.stockIsApproximate) {
+                    "El inventario de " + product.name + " ya no está disponible para una venta exacta."
+                }
+                require(
+                    current.priceVersion == product.priceVersion &&
+                        current.saleMode == product.saleMode &&
+                        current.subunitsPerUnit == product.subunitsPerUnit &&
+                        current.unitPriceCup == product.unitPriceCup &&
+                        current.unitPriceTransfer == product.unitPriceTransfer &&
+                        current.subunitPriceCup == product.subunitPriceCup &&
+                        current.subunitPriceTransfer == product.subunitPriceTransfer
+                ) { "El precio o formato de " + product.name + " cambió. Actualiza el catálogo antes de cobrar." }
+
+                calculateUpdatedStock(current, item.unitQuantity, item.subunitQuantity).copy(
+                    inventoryRevision = Math.addExact(current.inventoryRevision, 1L)
+                )
+            }
             queue.insert(queued)
-            products.upsert(updatedProduct)
+            updatedProducts.forEach { products.upsert(it) }
         }
+
         SalesSyncScheduler.enqueueNow(appContext)
         return queued
     }

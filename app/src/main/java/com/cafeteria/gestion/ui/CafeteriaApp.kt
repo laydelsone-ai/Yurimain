@@ -943,6 +943,10 @@ private fun ProductsScreen(state: CafeteriaUiState, vm: CafeteriaViewModel, role
     var deactivating by remember { mutableStateOf<ProductEntity?>(null) }
     var renamingCategory by remember { mutableStateOf(false) }
     var selectedSale by remember { mutableStateOf<ProductEntity?>(null) }
+    var cart by remember { mutableStateOf<List<SaleCartLine>>(emptyList()) }
+    var cartEditing by remember { mutableStateOf<ProductEntity?>(null) }
+    var cartCheckout by remember { mutableStateOf(false) }
+    var returnToCartSummary by remember { mutableStateOf(false) }
     val owner = role == Roles.OWNER
     val activeProducts = state.products.filter { it.active }
     val categories = listOf("Todas") + activeProducts.map { it.categoryName }.filter { it.isNotBlank() }.distinct().sorted()
@@ -956,12 +960,13 @@ private fun ProductsScreen(state: CafeteriaUiState, vm: CafeteriaViewModel, role
         "Fecha" -> compareBy<ProductEntity> { it.updatedAt }
         else -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }
     }.let { if (state.ascending) it else it.reversed() })
+    val cartCashTotal = runCatching { SaleCartCalculator.total(cart, PaymentMethods.CASH_CUP) }.getOrNull()
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(if (owner) "Inventario" else if (state.screen == SCREEN_SELL) "Registrar venta" else "Productos", fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                Text("${activeProducts.size} productos activos", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (owner) "Inventario" else if (state.screen == SCREEN_SELL) "Punto de venta" else "Productos", style = MaterialTheme.typography.headlineMedium)
+                Text(activeProducts.size.toString() + " productos activos", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             IconButton(onClick = vm::refreshProducts) { Icon(Icons.Outlined.Refresh, "Actualizar") }
             if (owner) Button(onClick = { showCreate = true }, contentPadding = PaddingValues(horizontal = 12.dp)) {
@@ -970,7 +975,7 @@ private fun ProductsScreen(state: CafeteriaUiState, vm: CafeteriaViewModel, role
         }
         OutlinedTextField(
             value = state.search, onValueChange = vm::setSearch, modifier = Modifier.fillMaxWidth(),
-            leadingIcon = { Icon(Icons.Outlined.Search, null) }, label = { Text("Buscar producto") }, singleLine = true,
+            leadingIcon = { Icon(Icons.Outlined.Search, null) }, label = { Text(if (owner) "Buscar en inventario" else "Buscar producto") }, singleLine = true,
             shape = RoundedCornerShape(16.dp)
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -980,40 +985,70 @@ private fun ProductsScreen(state: CafeteriaUiState, vm: CafeteriaViewModel, role
                 categories.forEach { category -> FilterChip(selected = state.category == category, onClick = { vm.setCategory(category) }, label = { Text(category, maxLines = 1) }) }
             }
             if (owner && categories.size > 1) {
-                TextButton(onClick = { renamingCategory = true }, contentPadding = PaddingValues(horizontal = 4.dp)) {
-                    Text("Editar", fontSize = 11.sp)
-                }
+                TextButton(onClick = { renamingCategory = true }, contentPadding = PaddingValues(horizontal = 4.dp)) { Text("Editar", fontSize = 11.sp) }
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Ordenar por", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
             SortSelector(state.sortBy, vm::setSort)
-            IconButton(onClick = vm::toggleSortDirection) { Icon(if (state.ascending) Icons.Outlined.ArrowUpward else Icons.Outlined.ArrowDownward, if (state.ascending) "Ascendente" else "Descendente") }
+            IconButton(onClick = vm::toggleSortDirection) {
+                Icon(if (state.ascending) Icons.Outlined.ArrowUpward else Icons.Outlined.ArrowDownward, if (state.ascending) "Ascendente" else "Descendente")
+            }
             Text(if (state.ascending) "Ascendente" else "Descendente", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
         }
         if (filtered.isEmpty()) {
-            EmptyPanel(if (state.products.isEmpty()) "No hay productos cargados" else "No se encontraron productos", if (state.products.isEmpty()) "Conecta la app al servicio y actualiza el catálogo. No se han añadido artículos de demostración." else "Prueba otro nombre o categoría.")
+            EmptyPanel(
+                if (state.products.isEmpty()) "No hay productos cargados" else "No se encontraron productos",
+                if (state.products.isEmpty()) "Conecta la app al servicio y actualiza el catálogo. No se han añadido artículos de demostración." else "Prueba otro nombre o categoría."
+            )
         } else {
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 18.dp)) {
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
                 items(filtered, key = { it.id }) { product ->
                     ProductCard(
                         product = product,
                         owner = owner,
-                        onClick = { if (owner) editing = product else selectedSale = product },
+                        onClick = { if (owner) editing = product else cartEditing = product },
                         onEdit = { editing = product },
                         onAdjust = { adjusting = product },
                         onCount = { counting = product },
                         onDeactivate = { deactivating = product },
-                        onSell = { selectedSale = product }
+                        onSell = { if (owner) selectedSale = product else cartEditing = product },
+                        sellLabel = if (owner) "Vender" else "Añadir"
                     )
                 }
             }
         }
+
+        if (!owner && cart.isNotEmpty()) {
+            Card(
+                modifier = Modifier.fillMaxWidth().clickable { cartCheckout = true },
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(42.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.ShoppingCart, null, tint = accentColor())
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Carrito · " + cart.size + " producto(s)", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            cartCashTotal?.let(::formatCup) ?: "Revisa los importes",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                    Button(onClick = { cartCheckout = true }, shape = RoundedCornerShape(12.dp)) { Text("Revisar") }
+                }
+            }
+        }
     }
+
     if (showCreate) ProductEditorDialog(null, state.busy, onDismiss = { showCreate = false }, onSave = { draft -> vm.saveProduct(draft) { showCreate = false } })
     editing?.let { product -> ProductEditorDialog(product, state.busy, onDismiss = { editing = null }, onSave = { draft -> vm.saveProduct(draft) { editing = null } }) }
-    adjusting?.let { product -> InventoryAdjustDialog(product, state.busy, onDismiss = { adjusting = null }, onSave = { u, s, r -> vm.adjustInventory(product.id, u, s, r) { adjusting = null } }) }
-    counting?.let { product -> PhysicalCountDialog(product, state.busy, onDismiss = { counting = null }, onSave = { u, s, r -> vm.recordPhysicalCount(product.id, u, s, r) { counting = null } }) }
+    adjusting?.let { product -> InventoryAdjustDialog(product, state.busy, onDismiss = { adjusting = null }, onSave = { units, subunits, reason -> vm.adjustInventory(product.id, units, subunits, reason) { adjusting = null } }) }
+    counting?.let { product -> PhysicalCountDialog(product, state.busy, onDismiss = { counting = null }, onSave = { units, subunits, reason -> vm.recordPhysicalCount(product.id, units, subunits, reason) { counting = null } }) }
     if (renamingCategory) CategoryRenameDialog(
         categories = categories.drop(1), busy = state.busy,
         onDismiss = { renamingCategory = false },
@@ -1023,12 +1058,51 @@ private fun ProductsScreen(state: CafeteriaUiState, vm: CafeteriaViewModel, role
         AlertDialog(
             onDismissRequest = { if (!state.busy) deactivating = null },
             title = { Text("Desactivar producto") },
-            text = { Text("¿Desactivar ${product.name}? No aparecerá en ventas ni en el catálogo público. Las ventas anteriores se conservan y la baja se sincronizará cuando haya internet.") },
+            text = { Text("¿Desactivar " + product.name + "? No aparecerá en ventas ni en el catálogo público. Las ventas anteriores se conservan y la baja se sincronizará cuando haya internet.") },
             confirmButton = { TextButton(enabled = !state.busy, onClick = { vm.deactivateProduct(product.id) { deactivating = null } }) { Text("Desactivar") } },
             dismissButton = { TextButton(onClick = { deactivating = null }, enabled = !state.busy) { Text("Cancelar") } }
         )
     }
-    selectedSale?.let { product -> SellDialog(product, state.busy, onDismiss = { selectedSale = null }, onConfirm = { u, s, method -> vm.recordSale(product, u, s, method) { selectedSale = null } }) }
+
+    selectedSale?.let { product -> SellDialog(product, state.busy, onDismiss = { selectedSale = null }, onConfirm = { units, subunits, method -> vm.recordSale(product, units, subunits, method) { selectedSale = null } }) }
+
+    cartEditing?.let { product ->
+        val existing = cart.firstOrNull { it.product.id == product.id }
+        CartItemDialog(
+            product = product,
+            existing = existing,
+            onDismiss = {
+                cartEditing = null
+                if (returnToCartSummary) { cartCheckout = true; returnToCartSummary = false }
+            },
+            onSave = { units, subunits ->
+                cart = cart.filterNot { it.product.id == product.id } + SaleCartLine(product, units, subunits)
+                cartEditing = null
+                if (returnToCartSummary) { cartCheckout = true; returnToCartSummary = false }
+            }
+        )
+    }
+
+    if (cartCheckout && cart.isNotEmpty()) {
+        CartCheckoutDialog(
+            lines = cart,
+            busy = state.busy,
+            onDismiss = { cartCheckout = false },
+            onEdit = { line ->
+                cartCheckout = false
+                returnToCartSummary = true
+                cartEditing = line.product
+            },
+            onRemove = { productId -> cart = cart.filterNot { it.product.id == productId } },
+            onConfirm = { method ->
+                vm.recordCartSale(cart, method) {
+                    cart = emptyList()
+                    cartCheckout = false
+                    cartEditing = null
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -1052,7 +1126,8 @@ private fun ProductCard(
     onAdjust: () -> Unit,
     onCount: () -> Unit,
     onDeactivate: () -> Unit,
-    onSell: () -> Unit
+    onSell: () -> Unit,
+    sellLabel: String = "Vender"
 ) {
     val untrackedPortionOnly = product.saleMode == SaleModes.SUBUNIT && product.subunitsPerUnit == null && product.stockUnits == 0L
     val low = !product.stockIsApproximate && !untrackedPortionOnly && product.stockUnits <= product.minimumStock
@@ -1103,7 +1178,7 @@ private fun ProductCard(
                     }
                 }
             } else {
-                FilledTonalButton(onClick = onSell, enabled = !product.stockIsApproximate && !out, shape = RoundedCornerShape(14.dp)) { Text("Vender") }
+                FilledTonalButton(onClick = onSell, enabled = !product.stockIsApproximate && !out, shape = RoundedCornerShape(14.dp)) { Text(sellLabel) }
             }
         }
     }
@@ -1592,6 +1667,177 @@ private fun PaymentChoice(title: String, subtitle: String, selected: Boolean, en
         Text(title, style = MaterialTheme.typography.titleSmall, color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f))
         Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+}
+
+@Composable
+private fun CartItemDialog(
+    product: ProductEntity,
+    existing: SaleCartLine?,
+    onDismiss: () -> Unit,
+    onSave: (Long, Long) -> Unit
+) {
+    var unitText by remember(product.id) {
+        mutableStateOf(existing?.unitQuantity?.toString() ?: if (product.saleMode == SaleModes.SUBUNIT) "0" else "1")
+    }
+    var subunitText by remember(product.id) {
+        mutableStateOf(existing?.subunitQuantity?.toString() ?: "0")
+    }
+    var error by remember(product.id) { mutableStateOf<String?>(null) }
+    val units = unitText.toLongOrNull() ?: 0L
+    val subunits = subunitText.toLongOrNull() ?: 0L
+    val total = runCatching {
+        SaleCartCalculator.lineTotal(product, units, subunits, PaymentMethods.CASH_CUP)
+    }.getOrNull()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (existing == null) "Añadir al carrito" else "Editar artículo", style = MaterialTheme.typography.titleLarge) },
+        text = {
+            Column(
+                Modifier.heightIn(max = 540.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ProductImage(product.imageUrl, Modifier.size(62.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(product.name, fontWeight = FontWeight.SemiBold)
+                        Text(stockLabel(product), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                if (product.saleMode != SaleModes.SUBUNIT) {
+                    QuantityStepper(product.unitName + " completas", unitText) { unitText = it }
+                }
+                if (product.saleMode != SaleModes.UNIT) {
+                    QuantityStepper((product.subunitName ?: "Subunidades") + " sueltas", subunitText) { subunitText = it }
+                }
+                if (product.subunitsPerUnit == null && product.saleMode == SaleModes.BOTH) {
+                    InfoPanel(
+                        "Equivalencia no configurada",
+                        "Las subunidades se cobrarán y aparecerán en la venta, pero no descontarán recipientes completos.",
+                        PanelType.INFO
+                    )
+                }
+                product.subunitsPerUnit?.takeIf { it > 0 }?.let { equivalence ->
+                    if (subunits > 0) {
+                        val normalizedUnits = units + subunits / equivalence
+                        val normalizedSubunits = subunits % equivalence
+                        Text(
+                            "Inventario: " + normalizedUnits + " " + product.unitName + " + " +
+                                normalizedSubunits + " " + (product.subunitName ?: "subunidades"),
+                            color = accentColor(),
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Subtotal estimado · efectivo")
+                    Text(total?.let(::formatCup) ?: "—", color = accentColor(), fontWeight = FontWeight.Bold)
+                }
+                error?.let { InfoPanel("Revisa las cantidades", it, PanelType.ERROR) }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = true,
+                onClick = {
+                    error = when {
+                        unitText.toLongOrNull() == null || subunitText.toLongOrNull() == null -> "Introduce cantidades numéricas válidas."
+                        units < 0L || subunits < 0L || units + subunits <= 0L -> "La cantidad debe ser mayor que cero."
+                        total == null || total <= 0L -> "No hay precio en efectivo configurado para las cantidades seleccionadas."
+                        else -> null
+                    }
+                    if (error == null) onSave(units, subunits)
+                },
+                shape = RoundedCornerShape(14.dp)
+            ) { Text(if (existing == null) "Añadir artículo" else "Guardar cambios") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
+    )
+}
+
+@Composable
+private fun CartCheckoutDialog(
+    lines: List<SaleCartLine>,
+    busy: Boolean,
+    onDismiss: () -> Unit,
+    onEdit: (SaleCartLine) -> Unit,
+    onRemove: (String) -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    var method by remember { mutableStateOf(PaymentMethods.CASH_CUP) }
+    val transferAvailable = SaleCartCalculator.paymentAvailable(lines, PaymentMethods.TRANSFER_CUP)
+    val total = runCatching { SaleCartCalculator.total(lines, method) }.getOrNull()
+    val itemCount = lines.sumOf { it.unitQuantity + it.subunitQuantity }
+
+    LaunchedEffect(transferAvailable, method) {
+        if (method == PaymentMethods.TRANSFER_CUP && !transferAvailable) method = PaymentMethods.CASH_CUP
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("Confirmar carrito", style = MaterialTheme.typography.titleLarge) },
+        text = {
+            Column(
+                Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(lines.size.toString() + " productos diferentes · " + itemCount + " unidades/porciones", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+                lines.forEach { line ->
+                    val lineTotal = runCatching {
+                        SaleCartCalculator.lineTotal(line.product, line.unitQuantity, line.subunitQuantity, method)
+                    }.getOrNull()
+                    Card(
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                    ) {
+                        Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(line.product.name, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    buildList {
+                                        if (line.unitQuantity > 0L) add(line.unitQuantity.toString() + " " + line.product.unitName)
+                                        if (line.subunitQuantity > 0L) add(line.subunitQuantity.toString() + " " + (line.product.subunitName ?: "subunidades"))
+                                    }.joinToString(" + "),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(lineTotal?.let(::formatCup) ?: "Precio no disponible", style = MaterialTheme.typography.labelMedium, color = accentColor())
+                            }
+                            TextButton(enabled = !busy, onClick = { onEdit(line) }) { Text("Editar") }
+                            IconButton(enabled = !busy, onClick = { onRemove(line.product.id) }) {
+                                Icon(Icons.Outlined.DeleteOutline, "Quitar producto", tint = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Text("Método de pago", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PaymentChoice("Efectivo", "CUP", method == PaymentMethods.CASH_CUP, true, Modifier.weight(1f)) {
+                        method = PaymentMethods.CASH_CUP
+                    }
+                    PaymentChoice("Transferencia", if (transferAvailable) "CUP" else "No disponible", method == PaymentMethods.TRANSFER_CUP, transferAvailable, Modifier.weight(1f)) {
+                        method = PaymentMethods.TRANSFER_CUP
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Total de la venta", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(total?.let(::formatCup) ?: "—", style = MaterialTheme.typography.headlineMedium, color = accentColor())
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !busy && lines.isNotEmpty() && total != null && total > 0L,
+                onClick = { onConfirm(method) },
+                shape = RoundedCornerShape(14.dp)
+            ) { Text(if (busy) "Guardando…" else "Confirmar venta") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Volver") } }
+    )
 }
 
 @Composable

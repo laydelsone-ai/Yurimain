@@ -235,6 +235,17 @@ class CafeteriaViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun recordSale(product: ProductEntity, units: Long, subunits: Long, method: String, onSaved: () -> Unit = {}) = runBusy("No se pudo guardar la venta.") {
         repository.recordSale(product, units, subunits, method)
+        refreshAfterSale("Venta guardada con su hora original. Se sincronizará al tener conexión.")
+        onSaved()
+    }
+
+    fun recordCartSale(lines: List<SaleCartLine>, method: String, onSaved: () -> Unit = {}) = runBusy("No se pudo guardar el carrito.") {
+        repository.recordCartSale(lines, method)
+        refreshAfterSale("Venta registrada: " + lines.size + " producto(s) en una sola operación. Se sincronizará al tener conexión.")
+        onSaved()
+    }
+
+    private suspend fun refreshAfterSale(message: String) {
         val (reportFrom, reportTo) = reportRange(state.value.reportPeriod)
         val localPendingProducts = repository.getPendingProductSales(reportFrom, reportTo)
         state.value = state.value.copy(
@@ -242,11 +253,10 @@ class CafeteriaViewModel(application: Application) : AndroidViewModel(applicatio
             sales = repository.getRecentSales(),
             pendingCount = repository.pendingCount(),
             pendingProductSales = localPendingProducts,
-            message = "Venta guardada con su hora original. Se sincronizará al tener conexión.",
+            message = message,
             error = null
         )
         SalesSyncScheduler.enqueueNow(getApplication())
-        onSaved()
     }
 
 
