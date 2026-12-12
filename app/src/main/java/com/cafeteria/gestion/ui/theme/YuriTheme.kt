@@ -27,13 +27,13 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 
 /**
- * Identidad visual de YuriCoofe.
+ * Identidad visual de ADENIUM COOfE.
  *
- * - Base cálida y neutra (no crema): papel "azúcar" y tinta espresso.
- * - Primario por paleta (Adenium por defecto: verde bosque del logo).
- * - Semántica fija en TODAS las paletas: secundario = turquesa (dinero / listo / sincronizado),
- *   terciario = ámbar (pendiente / stock bajo), error = rojo.
- * - Títulos y cifras grandes en serif (como una pizarra de menú); la interfaz en sans.
+ * - Superficies cálidas marfil, texto espresso y contraste legible.
+ * - Paleta COFFEE: espresso como primario, cobre/terracota como acento y
+ *   verde salvia para estados correctos, dinero y sincronización.
+ * - El modo oscuro conserva la misma identidad sin perder contraste.
+ * - Tipografía sans-serif consistente para una interfaz comercial clara.
  */
 private class Seed(
     val light: Color,

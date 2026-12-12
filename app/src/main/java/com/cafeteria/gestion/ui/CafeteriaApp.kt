@@ -578,7 +578,7 @@ private fun SettingsScreen(state: CafeteriaUiState, vm: CafeteriaViewModel) {
                     Text("Color principal", fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
                 }
                 val palettes = listOf(
-                    Triple("COFFEE", "Adenium", Color(0xFF1E5B3A)),
+                    Triple("COFFEE", "Adenium · Espresso", Color(0xFF754834)),
                     Triple("PURPLE", "Violeta", Color(0xFF6250D8)),
                     Triple("GREEN", "Verde", Color(0xFF23815E)),
                     Triple("BLUE", "Azul", Color(0xFF3267B7)),
@@ -710,11 +710,11 @@ private fun DashboardScreen(state: CafeteriaUiState, vm: CafeteriaViewModel) {
         runCatching { OffsetDateTime.parse(sale.soldAt).atZoneSameInstant(businessZone).toLocalDate().toString() == today }
             .getOrDefault(false)
     }
-    val lowStock = state.products.count {
-        !it.stockIsApproximate &&
-            !(it.saleMode == SaleModes.SUBUNIT && it.subunitsPerUnit == null && it.stockUnits == 0L) &&
-            it.stockUnits <= it.minimumStock
-    }
+    val exactProducts = state.products.filter { !it.stockIsApproximate }
+    val lowStockProducts = exactProducts.filter { product ->
+        !(product.saleMode == SaleModes.SUBUNIT && product.subunitsPerUnit == null && product.stockUnits == 0L) &&
+            product.stockUnits <= product.minimumStock
+    }.sortedBy { it.stockUnits }
     val owner = state.session?.role == Roles.OWNER
     val dashboard = state.dashboard
     val totalRevenue = dashboard?.let {
@@ -829,6 +829,28 @@ private fun DashboardScreen(state: CafeteriaUiState, vm: CafeteriaViewModel) {
                 SummaryCard("Transferencia", dashboard?.totalInventoryValueTransfer?.let(::formatCup) ?: "—", Icons.Outlined.CloudSync, Modifier.weight(1f))
             }
 
+            Text("Productos por reponer", style = MaterialTheme.typography.titleMedium)
+            when {
+                exactProducts.isEmpty() -> EmptyPanel(
+                    "Inventario exacto no disponible",
+                    "Actualiza el inventario para consultar existencias reales. No se usan cifras aproximadas en este apartado."
+                )
+                lowStockProducts.isEmpty() -> EmptyPanel(
+                    "Existencias dentro del mínimo",
+                    "No hay productos por debajo de su mínimo según la última copia exacta del inventario."
+                )
+                else -> {
+                    Text(
+                        "Existencias guardadas en este teléfono · " + lowStockProducts.size + " producto(s) requieren atención",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    lowStockProducts.take(3).forEach { product ->
+                        DashboardLowStockMetric(product) { vm.setScreen(SCREEN_PRODUCTS) }
+                    }
+                }
+            }
+
             Text("Accesos rápidos", style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 QuickAction("Añadir producto", Icons.Outlined.Add, Modifier.weight(1f)) { vm.setScreen(SCREEN_PRODUCTS) }
@@ -856,6 +878,35 @@ private fun DashboardScreen(state: CafeteriaUiState, vm: CafeteriaViewModel) {
             if (state.pendingCount > 0) {
                 InfoPanel("Ventas pendientes", state.pendingCount.toString() + " venta(s) están guardadas localmente y se enviarán al recuperar conexión.", PanelType.INFO)
             }
+        }
+    }
+}
+
+@Composable
+private fun DashboardLowStockMetric(product: ProductEntity, onClick: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, warningColor().copy(alpha = 0.35f))
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                Modifier.size(38.dp).clip(CircleShape).background(MaterialTheme.colorScheme.tertiaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Outlined.WarningAmber, null, tint = MaterialTheme.colorScheme.onTertiaryContainer)
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(product.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(product.categoryName, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                Text(stockLabel(product), color = warningColor(), style = MaterialTheme.typography.labelMedium)
+            }
+            Icon(Icons.Outlined.ChevronRight, contentDescription = "Abrir inventario", tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
