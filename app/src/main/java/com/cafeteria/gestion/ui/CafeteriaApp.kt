@@ -906,7 +906,7 @@ private fun DashboardLowStockMetric(product: ProductEntity, onClick: () -> Unit)
                 Text(product.categoryName, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                 Text(stockLabel(product), color = warningColor(), style = MaterialTheme.typography.labelMedium)
             }
-            Icon(Icons.Outlined.ChevronRight, contentDescription = "Abrir inventario", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Ver inventario", color = accentColor(), style = MaterialTheme.typography.labelMedium)
         }
     }
 }
