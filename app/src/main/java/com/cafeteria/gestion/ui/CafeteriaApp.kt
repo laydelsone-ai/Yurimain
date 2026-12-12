@@ -960,7 +960,12 @@ private fun ProductsScreen(state: CafeteriaUiState, vm: CafeteriaViewModel, role
         "Fecha" -> compareBy<ProductEntity> { it.updatedAt }
         else -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }
     }.let { if (state.ascending) it else it.reversed() })
-    val cartCashTotal = runCatching { SaleCartCalculator.total(cart, PaymentMethods.CASH_CUP) }.getOrNull()
+    val cartPreviewMethod = when {
+        SaleCartCalculator.paymentAvailable(cart, PaymentMethods.CASH_CUP) -> PaymentMethods.CASH_CUP
+        SaleCartCalculator.paymentAvailable(cart, PaymentMethods.TRANSFER_CUP) -> PaymentMethods.TRANSFER_CUP
+        else -> null
+    }
+    val cartPreviewTotal = cartPreviewMethod?.let { runCatching { SaleCartCalculator.total(cart, it) }.getOrNull() }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -1034,7 +1039,8 @@ private fun ProductsScreen(state: CafeteriaUiState, vm: CafeteriaViewModel, role
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text("Carrito · " + cart.size + " producto(s)", fontWeight = FontWeight.SemiBold)
                         Text(
-                            cartCashTotal?.let(::formatCup) ?: "Revisa los importes",
+                            cartPreviewTotal?.let { (if (cartPreviewMethod == PaymentMethods.CASH_CUP) "Efectivo · " else "Transferencia · ") + formatCup(it) }
+                                ?: "Revisa los importes",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.labelMedium
                         )
@@ -1093,7 +1099,14 @@ private fun ProductsScreen(state: CafeteriaUiState, vm: CafeteriaViewModel, role
                 returnToCartSummary = true
                 cartEditing = line.product
             },
-            onRemove = { productId -> cart = cart.filterNot { it.product.id == productId } },
+            onRemove = { productId ->
+                val remaining = cart.filterNot { it.product.id == productId }
+                cart = remaining
+                if (remaining.isEmpty()) {
+                    cartCheckout = false
+                    returnToCartSummary = false
+                }
+            },
             onConfirm = { method ->
                 vm.recordCartSale(cart, method) {
                     cart = emptyList()
@@ -1680,14 +1693,22 @@ private fun CartItemDialog(
         mutableStateOf(existing?.unitQuantity?.toString() ?: if (product.saleMode == SaleModes.SUBUNIT) "0" else "1")
     }
     var subunitText by remember(product.id) {
-        mutableStateOf(existing?.subunitQuantity?.toString() ?: "0")
+        mutableStateOf(existing?.subunitQuantity?.toString() ?: if (product.saleMode == SaleModes.SUBUNIT) "1" else "0")
     }
     var error by remember(product.id) { mutableStateOf<String?>(null) }
     val units = unitText.toLongOrNull() ?: 0L
     val subunits = subunitText.toLongOrNull() ?: 0L
-    val total = runCatching {
-        SaleCartCalculator.lineTotal(product, units, subunits, PaymentMethods.CASH_CUP)
-    }.getOrNull()
+    val draftLine = SaleCartLine(product, units, subunits)
+    val cashAvailable = SaleCartCalculator.paymentAvailable(listOf(draftLine), PaymentMethods.CASH_CUP)
+    val transferAvailable = SaleCartCalculator.paymentAvailable(listOf(draftLine), PaymentMethods.TRANSFER_CUP)
+    val previewMethod = when {
+        cashAvailable -> PaymentMethods.CASH_CUP
+        transferAvailable -> PaymentMethods.TRANSFER_CUP
+        else -> null
+    }
+    val total = previewMethod?.let { method ->
+        runCatching { SaleCartCalculator.lineTotal(product, units, subunits, method) }.getOrNull()
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1732,8 +1753,8 @@ private fun CartItemDialog(
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Subtotal estimado · efectivo")
-                    Text(total?.let(::formatCup) ?: "—", color = accentColor(), fontWeight = FontWeight.Bold)
+                    Text(if (previewMethod == PaymentMethods.CASH_CUP) "Subtotal · efectivo" else if (previewMethod == PaymentMethods.TRANSFER_CUP) "Subtotal · transferencia" else "Subtotal")
+                    Text(total?.let(::formatCup) ?: "Sin precio disponible", color = accentColor(), fontWeight = FontWeight.Bold)
                 }
                 error?.let { InfoPanel("Revisa las cantidades", it, PanelType.ERROR) }
             }
@@ -1745,7 +1766,7 @@ private fun CartItemDialog(
                     error = when {
                         unitText.toLongOrNull() == null || subunitText.toLongOrNull() == null -> "Introduce cantidades numéricas válidas."
                         units < 0L || subunits < 0L || units + subunits <= 0L -> "La cantidad debe ser mayor que cero."
-                        total == null || total <= 0L -> "No hay precio en efectivo configurado para las cantidades seleccionadas."
+                        total == null || total <= 0L -> "No hay un precio válido configurado para las cantidades seleccionadas."
                         else -> null
                     }
                     if (error == null) onSave(units, subunits)
@@ -1766,13 +1787,21 @@ private fun CartCheckoutDialog(
     onRemove: (String) -> Unit,
     onConfirm: (String) -> Unit
 ) {
-    var method by remember { mutableStateOf(PaymentMethods.CASH_CUP) }
+    var method by remember(lines) {
+        mutableStateOf(
+            if (SaleCartCalculator.paymentAvailable(lines, PaymentMethods.CASH_CUP)) PaymentMethods.CASH_CUP
+            else PaymentMethods.TRANSFER_CUP
+        )
+    }
+    val cashAvailable = SaleCartCalculator.paymentAvailable(lines, PaymentMethods.CASH_CUP)
     val transferAvailable = SaleCartCalculator.paymentAvailable(lines, PaymentMethods.TRANSFER_CUP)
     val total = runCatching { SaleCartCalculator.total(lines, method) }.getOrNull()
     val itemCount = lines.sumOf { it.unitQuantity + it.subunitQuantity }
 
-    LaunchedEffect(transferAvailable, method) {
-        if (method == PaymentMethods.TRANSFER_CUP && !transferAvailable) method = PaymentMethods.CASH_CUP
+    LaunchedEffect(lines, method, cashAvailable, transferAvailable) {
+        if (!SaleCartCalculator.paymentAvailable(lines, method)) {
+            method = if (cashAvailable) PaymentMethods.CASH_CUP else PaymentMethods.TRANSFER_CUP
+        }
     }
 
     AlertDialog(

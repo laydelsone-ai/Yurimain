@@ -57,6 +57,16 @@ class SaleCartCalculatorTest {
         assertFalse(SaleCartCalculator.paymentAvailable(listOf(SaleCartLine(coffee, 0L, 2L)), PaymentMethods.TRANSFER_CUP))
     }
 
+    @Test
+    fun transferOnlyProductsCanBeAddedAndCheckedOut() {
+        val product = product("transfer-only", unitCup = null, unitTransfer = 400L)
+        val lines = listOf(SaleCartLine(product, 1L, 0L))
+
+        assertFalse(SaleCartCalculator.paymentAvailable(lines, PaymentMethods.CASH_CUP))
+        assertTrue(SaleCartCalculator.paymentAvailable(lines, PaymentMethods.TRANSFER_CUP))
+        assertEquals(400L, SaleCartCalculator.total(lines, PaymentMethods.TRANSFER_CUP))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun duplicateProductLinesMustBeGrouped() {
         val product = product("same")
