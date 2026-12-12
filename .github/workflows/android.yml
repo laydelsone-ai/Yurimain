@@ -52,7 +52,7 @@ jobs:
 
       - name: Validate backend URL
         env:
-          API_BASE_URL: ${{ vars.API_BASE_URL }}
+          API_BASE_URL: ${{ vars.API_BASE_URL || 'https://yuribackend.onrender.com/' }}
         run: |
           set -euo pipefail
           if [ -z "${API_BASE_URL:-}" ]; then
@@ -78,7 +78,7 @@ jobs:
 
       - name: Build debug APK
         env:
-          API_BASE_URL: ${{ vars.API_BASE_URL }}
+          API_BASE_URL: ${{ vars.API_BASE_URL || 'https://yuribackend.onrender.com/' }}
           FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
           FIREBASE_APP_ID: ${{ secrets.FIREBASE_APP_ID }}
           FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
@@ -102,7 +102,7 @@ jobs:
       - name: Build release APK (permanent signature required)
         id: release
         env:
-          API_BASE_URL: ${{ vars.API_BASE_URL }}
+          API_BASE_URL: ${{ vars.API_BASE_URL || 'https://yuribackend.onrender.com/' }}
           FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
           FIREBASE_APP_ID: ${{ secrets.FIREBASE_APP_ID }}
           FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
@@ -117,8 +117,9 @@ jobs:
              [ -z "${ANDROID_KEYSTORE_PASSWORD:-}" ] || \
              [ -z "${ANDROID_KEY_ALIAS:-}" ] || \
              [ -z "${ANDROID_KEY_PASSWORD:-}" ]; then
-            echo "::error title=Missing release signing key::Create the four ANDROID_* GitHub Actions secrets using docs/RELEASE_SIGNING.md."
-            exit 1
+            echo "release_available=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Release signing not configured::Debug APK will still be built. Add the existing permanent signing secrets from docs/RELEASE_SIGNING.md to enable an update-compatible release APK."
+            exit 0
           fi
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/cafeteria-release.jks"
           keytool -list -keystore "$RUNNER_TEMP/cafeteria-release.jks" -alias "$ANDROID_KEY_ALIAS" -storepass "$ANDROID_KEYSTORE_PASSWORD" >/dev/null
@@ -130,9 +131,11 @@ jobs:
             -PFIREBASE_PROJECT_ID="${FIREBASE_PROJECT_ID}" \
             -PFIREBASE_SENDER_ID="${FIREBASE_SENDER_ID}"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
+          echo "release_available=true" >> "$GITHUB_OUTPUT"
           echo "Release APK firmado y verificado con la clave permanente configurada."
 
       - name: Upload signed release APK
+        if: steps.release.outputs.release_available == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: adenium-coofe-release-apk-build-${{ github.run_number }}
