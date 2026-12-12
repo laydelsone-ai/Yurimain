@@ -47,6 +47,7 @@ private class Seed(
 )
 
 private fun seedFor(palette: String): Seed = when (palette) {
+    "COFFEE" -> Seed(Color(0xFF754834), Color.White, Color(0xFFF1E1D7), Color(0xFF3D241A), Color(0xFFD9AE96), Color(0xFF352017), Color(0xFF67412E), Color(0xFFFFEDE1))
     "PURPLE" -> Seed(Color(0xFF5B47CF), Color.White, Color(0xFFE6E1FF), Color(0xFF241A66), Color(0xFFC6BCFF), Color(0xFF2B1F78), Color(0xFF42379A), Color(0xFFE6E1FF))
     "GREEN" -> Seed(Color(0xFF1F7A57), Color.White, Color(0xFFD3F0E2), Color(0xFF0A3524), Color(0xFF8ADBB8), Color(0xFF00382A), Color(0xFF14513B), Color(0xFFD3F0E2))
     "BLUE" -> Seed(Color(0xFF2F63B5), Color.White, Color(0xFFDCE8FF), Color(0xFF0E2D5E), Color(0xFFAFC9FF), Color(0xFF0C2B5C), Color(0xFF214A86), Color(0xFFDCE8FF))
@@ -60,30 +61,30 @@ fun yuriColorScheme(palette: String, dark: Boolean): ColorScheme {
     return if (dark) {
         darkColorScheme(
             primary = s.dark, onPrimary = s.onDark, primaryContainer = s.darkContainer, onPrimaryContainer = s.onDarkContainer,
-            secondary = Color(0xFF6FD6C2), onSecondary = Color(0xFF00382F),
-            secondaryContainer = Color(0xFF12493F), onSecondaryContainer = Color(0xFFC4F0E6),
-            tertiary = Color(0xFFFFB86B), onTertiary = Color(0xFF4A2700),
-            tertiaryContainer = Color(0xFF5A3305), onTertiaryContainer = Color(0xFFFFE3C2),
+            secondary = Color(0xFF9BC6A6), onSecondary = Color(0xFF173522),
+            secondaryContainer = Color(0xFF284633), onSecondaryContainer = Color(0xFFD7F0DC),
+            tertiary = Color(0xFFE5A27E), onTertiary = Color(0xFF492617),
+            tertiaryContainer = Color(0xFF5B3424), onTertiaryContainer = Color(0xFFFFE4D5),
             error = Color(0xFFFFB4AB), onError = Color(0xFF690005),
             errorContainer = Color(0xFF7A1F18), onErrorContainer = Color(0xFFFFDAD6),
-            background = Color(0xFF16110E), onBackground = Color(0xFFF1E8E1),
-            surface = Color(0xFF211A16), onSurface = Color(0xFFF1E8E1),
-            surfaceVariant = Color(0xFF33291F), onSurfaceVariant = Color(0xFFCDBFB3),
+            background = Color(0xFF19130F), onBackground = Color(0xFFF4EAE2),
+            surface = Color(0xFF241B16), onSurface = Color(0xFFF4EAE2),
+            surfaceVariant = Color(0xFF382A22), onSurfaceVariant = Color(0xFFD0BFB2),
             outline = Color(0xFF8A7B6F), outlineVariant = Color(0xFF433730),
             inverseSurface = Color(0xFFF1E8E1), inverseOnSurface = Color(0xFF241812)
         )
     } else {
         lightColorScheme(
             primary = s.light, onPrimary = s.onLight, primaryContainer = s.lightContainer, onPrimaryContainer = s.onLightContainer,
-            secondary = Color(0xFF0E7C6B), onSecondary = Color.White,
-            secondaryContainer = Color(0xFFCDEFE7), onSecondaryContainer = Color(0xFF06382F),
-            tertiary = Color(0xFFB25E09), onTertiary = Color.White,
-            tertiaryContainer = Color(0xFFFFE3C2), onTertiaryContainer = Color(0xFF4A2700),
+            secondary = Color(0xFF557A5C), onSecondary = Color.White,
+            secondaryContainer = Color(0xFFDDEBDD), onSecondaryContainer = Color(0xFF203B25),
+            tertiary = Color(0xFFA65332), onTertiary = Color.White,
+            tertiaryContainer = Color(0xFFF5DED2), onTertiaryContainer = Color(0xFF4A281B),
             error = Color(0xFFB3261E), onError = Color.White,
             errorContainer = Color(0xFFFAD8D4), onErrorContainer = Color(0xFF5C0F0A),
-            background = Color(0xFFF5F1EC), onBackground = Color(0xFF241812),
-            surface = Color.White, onSurface = Color(0xFF241812),
-            surfaceVariant = Color(0xFFECE5DD), onSurfaceVariant = Color(0xFF6D6159),
+            background = Color(0xFFF6F1EB), onBackground = Color(0xFF2B1D16),
+            surface = Color(0xFFFFFCF8), onSurface = Color(0xFF2B1D16),
+            surfaceVariant = Color(0xFFEEE4DA), onSurfaceVariant = Color(0xFF6C5A50),
             outline = Color(0xFFB9ABA0), outlineVariant = Color(0xFFE2D8CE),
             inverseSurface = Color(0xFF3A2D25), inverseOnSurface = Color(0xFFF8F1EA)
         )
@@ -91,10 +92,10 @@ fun yuriColorScheme(palette: String, dark: Boolean): ColorScheme {
 }
 
 val YuriTypography = Typography(
-    displaySmall = TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 34.sp, lineHeight = 38.sp, letterSpacing = (-0.5).sp),
-    headlineMedium = TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 27.sp, lineHeight = 32.sp),
-    headlineSmall = TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 27.sp),
-    titleLarge = TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 21.sp, lineHeight = 26.sp),
+    displaySmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 34.sp, lineHeight = 38.sp, letterSpacing = (-0.5).sp),
+    headlineMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 27.sp, lineHeight = 32.sp),
+    headlineSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 27.sp),
+    titleLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 21.sp, lineHeight = 26.sp),
     titleMedium = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp),
     titleSmall = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp),
     bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 24.sp),

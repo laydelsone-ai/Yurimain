@@ -38,6 +38,8 @@ data class CafeteriaUiState(
     val dashboard: DashboardSummary? = null,
     val pendingProductSales: List<PendingProductSalesSummary> = emptyList(),
     val reportPeriod: String = "DAY",
+    val reportLoading: Boolean = false,
+    val reportError: String? = null,
     val announcements: List<Announcement> = emptyList(),
     val team: List<TeamMember> = emptyList(),
     val screen: String = SCREEN_CUSTOMER_AUTH,
@@ -207,9 +209,7 @@ class CafeteriaViewModel(application: Application) : AndroidViewModel(applicatio
             refreshSalesQuietly()
             refreshAnnouncementsQuietly()
             if (state.value.session?.role == Roles.OWNER) {
-                val (from, to) = reportRange(state.value.reportPeriod)
-                runCatching { repository.loadDashboard(from, to) }.onSuccess { state.value = state.value.copy(dashboard = it) }
-                runCatching { repository.getPendingProductSales(from, to) }.onSuccess { state.value = state.value.copy(pendingProductSales = it) }
+                refreshReports(state.value.reportPeriod)
                 runCatching { repository.loadTeam() }.onSuccess { state.value = state.value.copy(team = it) }
             }
         }
@@ -330,18 +330,46 @@ class CafeteriaViewModel(application: Application) : AndroidViewModel(applicatio
         state.value = state.value.copy(sales = merged, pendingCount = repository.pendingCount())
     }
 
-    fun refreshReports(period: String = state.value.reportPeriod) = runBusy("No se pudieron cargar las estadísticas.") {
+    fun refreshReports(period: String = state.value.reportPeriod) {
+        if (state.value.reportLoading) return
         val selectedPeriod = period.takeIf { it in setOf("DAY", "WEEK", "MONTH") } ?: "DAY"
-        state.value = state.value.copy(reportPeriod = selectedPeriod, dashboard = null, pendingProductSales = emptyList())
         val (from, to) = reportRange(selectedPeriod)
-        val summary = runCatching { repository.loadDashboard(from, to) }.getOrNull()
-        val pending = repository.getPendingProductSales(from, to)
-        state.value = state.value.copy(dashboard = summary, pendingProductSales = pending)
-        if (summary == null) throw IllegalStateException(
-            if (pending.isNotEmpty()) "No se pudo consultar el servidor. Se muestran aparte las ventas pendientes guardadas en este teléfono."
-            else "No se pudo consultar el servidor. Comprueba la conexión e inténtalo de nuevo."
+
+        // Clear the previous period immediately: old totals must never look current.
+        state.value = state.value.copy(
+            reportPeriod = selectedPeriod,
+            dashboard = null,
+            pendingProductSales = emptyList(),
+            reportLoading = true,
+            reportError = null,
+            message = null
         )
-        state.value = state.value.copy(message = "Estadísticas actualizadas.")
+
+        viewModelScope.launch {
+            val pending = runCatching { repository.getPendingProductSales(from, to) }
+                .getOrDefault(emptyList())
+            try {
+                val summary = repository.loadDashboard(from, to)
+                state.value = state.value.copy(
+                    dashboard = summary,
+                    pendingProductSales = pending,
+                    reportError = null,
+                    message = "Estadísticas actualizadas."
+                )
+            } catch (error: Exception) {
+                state.value = state.value.copy(
+                    dashboard = null,
+                    pendingProductSales = pending,
+                    reportError = error.message?.takeIf { it.isNotBlank() }
+                        ?: "No se pudieron cargar las estadísticas. Comprueba la conexión e inténtalo de nuevo."
+                )
+            } finally {
+                state.value = state.value.copy(
+                    reportLoading = false,
+                    online = repository.isNetworkAvailable()
+                )
+            }
+        }
     }
 
     private suspend fun refreshAnnouncementsQuietly() {
@@ -540,20 +568,7 @@ class CafeteriaViewModel(application: Application) : AndroidViewModel(applicatio
     private fun reportRange(period: String): Pair<String, String> {
         val zone = runCatching { java.time.ZoneId.of(state.value.session?.businessTimeZone ?: "America/Havana") }
             .getOrDefault(java.time.ZoneId.of("America/Havana"))
-        val today = java.time.LocalDate.now(zone)
-        val start = when (period) {
-            "WEEK" -> today.with(java.time.DayOfWeek.MONDAY)
-            "MONTH" -> today.withDayOfMonth(1)
-            else -> today
-        }
-        val end = when (period) {
-            "WEEK" -> start.plusWeeks(1)
-            "MONTH" -> start.plusMonths(1)
-            else -> start.plusDays(1)
-        }
-        val from = start.atStartOfDay(zone).toOffsetDateTime().toString()
-        val to = end.atStartOfDay(zone).toOffsetDateTime().toString()
-        return from to to
+        return com.cafeteria.gestion.data.ReportPeriodRange.forPeriod(period, zone)
     }
 
     private fun runBusy(defaultError: String, action: suspend () -> Unit) {

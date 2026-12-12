@@ -706,51 +706,109 @@ private fun DashboardScreen(state: CafeteriaUiState, vm: CafeteriaViewModel) {
         runCatching { ZoneId.of(state.session?.businessTimeZone ?: "America/Havana") }.getOrDefault(ZoneId.of("America/Havana"))
     }
     val today = LocalDate.now(businessZone).toString()
-    val salesToday = state.sales.filter { sale -> runCatching { OffsetDateTime.parse(sale.soldAt).atZoneSameInstant(businessZone).toLocalDate().toString() == today }.getOrDefault(false) }
-    val cash = sumCupExactly(salesToday.filter { it.paymentMethod == PaymentMethods.CASH_CUP })
-    val transfer = sumCupExactly(salesToday.filter { it.paymentMethod == PaymentMethods.TRANSFER_CUP })
-    val lowStock = state.products.count { !it.stockIsApproximate && !(it.saleMode == SaleModes.SUBUNIT && it.subunitsPerUnit == null && it.stockUnits == 0L) && it.stockUnits <= it.minimumStock }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    val salesToday = state.sales.filter { sale ->
+        runCatching { OffsetDateTime.parse(sale.soldAt).atZoneSameInstant(businessZone).toLocalDate().toString() == today }
+            .getOrDefault(false)
+    }
+    val lowStock = state.products.count {
+        !it.stockIsApproximate &&
+            !(it.saleMode == SaleModes.SUBUNIT && it.subunitsPerUnit == null && it.stockUnits == 0L) &&
+            it.stockUnits <= it.minimumStock
+    }
+    val owner = state.session?.role == Roles.OWNER
+    val dashboard = state.dashboard
+    val totalRevenue = dashboard?.let {
+        runCatching { Math.addExact(it.cashCup, it.transferCup) }.getOrNull()
+    }
+    val averageTicket = dashboard?.let {
+        if (it.saleCount > 0) totalRevenue?.div(it.saleCount) else 0L
+    }
+    val periodLabel = when (state.reportPeriod) {
+        "WEEK" -> "Esta semana"
+        "MONTH" -> "Este mes"
+        else -> "Hoy"
+    }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column {
-                Text("Hola, ${state.session?.displayName?.substringBefore(' ') ?: ""}", style = MaterialTheme.typography.headlineMedium)
-                Text("Resumen del negocio · $today", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                Text("Hola, " + (state.session?.displayName?.substringBefore(' ') ?: ""), style = MaterialTheme.typography.headlineMedium)
+                Text("ADENIUM COOfE · " + today, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
             IconButton(onClick = vm::refreshAll) { Icon(Icons.Outlined.Refresh, "Actualizar") }
         }
-        if (state.session?.role == Roles.OWNER) {
-            val cashValue: Long? = if (state.dashboard != null) state.dashboard.cashCup else cash
-            val transferValue: Long? = if (state.dashboard != null) state.dashboard.transferCup else transfer
-            val heroTotal: Long? = if (cashValue != null && transferValue != null) runCatching { Math.addExact(cashValue, transferValue) }.getOrNull() else null
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
-                    .background(Brush.linearGradient(listOf(Color(0xFF0B2A1D), Color(0xFF123F2B), Color(0xFF1E5B3A))))
-                    .tileBackdrop(Color(0xFFD4A961).copy(alpha = 0.10f))
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text("CAJA DE HOY", color = Color(0xFFF0D9A8), style = MaterialTheme.typography.labelMedium, letterSpacing = 1.5.sp)
-                Text(if (heroTotal != null) exactCupLabel(heroTotal, null) else "—", color = Color(0xFFFFF4E7), style = MaterialTheme.typography.displaySmall)
-                Text("${state.dashboard?.saleCount ?: salesToday.size} operaciones", color = Color(0xFFF0D9A8), style = MaterialTheme.typography.bodySmall)
-                Spacer(Modifier.height(8.dp))
-                val cashPart = (cashValue ?: 0L).coerceAtLeast(0L).toFloat()
-                val transferPart = (transferValue ?: 0L).coerceAtLeast(0L).toFloat()
-                val sumParts = cashPart + transferPart
-                Row(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(Color.White.copy(alpha = 0.15f))) {
-                    if (sumParts > 0f) {
-                        Box(Modifier.weight(maxOf(cashPart, 0.001f)).fillMaxHeight().background(Color(0xFFFFC98B)))
-                        Box(Modifier.weight(maxOf(transferPart, 0.001f)).fillMaxHeight().background(Color(0xFF6FD6C2)))
+
+        if (owner) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = state.reportPeriod == "DAY", enabled = !state.reportLoading, onClick = { vm.refreshReports("DAY") }, label = { Text("Hoy") })
+                FilterChip(selected = state.reportPeriod == "WEEK", enabled = !state.reportLoading, onClick = { vm.refreshReports("WEEK") }, label = { Text("Esta semana") })
+                FilterChip(selected = state.reportPeriod == "MONTH", enabled = !state.reportLoading, onClick = { vm.refreshReports("MONTH") }, label = { Text("Este mes") })
+            }
+            if (state.reportLoading) {
+                LinearProgressIndicator(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary)
+            }
+            state.reportError?.let { message ->
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                    shape = RoundedCornerShape(18.dp)
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("No se pudieron actualizar las estadísticas", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onErrorContainer)
+                        Text(message, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = { vm.refreshReports() }) { Text("Reintentar") }
                     }
                 }
-                Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("● Efectivo ${exactCupLabel(cashValue, null)}", color = Color(0xFFFFC98B), style = MaterialTheme.typography.labelMedium)
-                    Text("● Transferencia ${exactCupLabel(transferValue, null)}", color = Color(0xFF6FD6C2), style = MaterialTheme.typography.labelMedium)
+            }
+
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+                    .background(Brush.linearGradient(listOf(Color(0xFF302019), Color(0xFF56382B), Color(0xFF79523D))))
+                    .tileBackdrop(Color(0xFFFFE4CE).copy(alpha = 0.08f))
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text("INGRESOS · " + periodLabel.uppercase(Locale("es")), color = Color(0xFFF0C9AF), style = MaterialTheme.typography.labelMedium, letterSpacing = 1.4.sp)
+                Text(
+                    if (dashboard == null) "—" else totalRevenue?.let(::formatCup) ?: "Fuera de rango",
+                    color = Color(0xFFFFF7F0),
+                    style = MaterialTheme.typography.displaySmall
+                )
+                Text(
+                    dashboard?.let { it.saleCount.toString() + " ventas confirmadas" } ?: "Datos del servidor no disponibles",
+                    color = Color(0xFFE9D4C5),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Spacer(Modifier.height(8.dp))
+                if (dashboard != null) {
+                    val cashPart = dashboard.cashCup.coerceAtLeast(0L).toFloat()
+                    val transferPart = dashboard.transferCup.coerceAtLeast(0L).toFloat()
+                    val sumParts = cashPart + transferPart
+                    Row(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(Color.White.copy(alpha = 0.16f))) {
+                        if (sumParts > 0f) {
+                            Box(Modifier.weight(maxOf(cashPart, 0.001f)).fillMaxHeight().background(Color(0xFFE9A77F)))
+                            Box(Modifier.weight(maxOf(transferPart, 0.001f)).fillMaxHeight().background(Color(0xFFA8C9A8)))
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Efectivo " + formatCup(dashboard.cashCup), color = Color(0xFFFFD5BB), style = MaterialTheme.typography.labelMedium)
+                        Text("Transferencia " + formatCup(dashboard.transferCup), color = Color(0xFFD6EBD3), style = MaterialTheme.typography.labelMedium)
+                    }
                 }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SummaryCard("Ticket promedio", if (dashboard == null) "—" else averageTicket?.let(::formatCup) ?: "Fuera de rango", Icons.Outlined.Assessment, Modifier.weight(1f))
+                SummaryCard("Ventas", dashboard?.saleCount?.toString() ?: "—", Icons.Outlined.PointOfSale, Modifier.weight(1f))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SummaryCard("Sin enviar", state.pendingCount.toString(), Icons.Outlined.CloudSync, Modifier.weight(1f), caution = state.pendingCount > 0)
-                SummaryCard("Stock bajo", (state.dashboard?.lowStockCount ?: lowStock).toString(), Icons.Outlined.WarningAmber, Modifier.weight(1f), caution = lowStock > 0)
+                SummaryCard("Stock bajo", dashboard?.lowStockCount?.toString() ?: "—", Icons.Outlined.WarningAmber, Modifier.weight(1f), caution = (dashboard?.lowStockCount ?: 0L) > 0L)
             }
+
             Text("Accesos rápidos", style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 QuickAction("Añadir producto", Icons.Outlined.Add, Modifier.weight(1f)) { vm.setScreen(SCREEN_PRODUCTS) }
@@ -760,16 +818,24 @@ private fun DashboardScreen(state: CafeteriaUiState, vm: CafeteriaViewModel) {
                 QuickAction("Estadísticas", Icons.Outlined.Assessment, Modifier.weight(1f)) { vm.setScreen(SCREEN_REPORTS) }
                 QuickAction("Crear aviso", Icons.Outlined.Campaign, Modifier.weight(1f)) { vm.setScreen(SCREEN_ANNOUNCEMENTS) }
             }
-            Text("Últimos movimientos", style = MaterialTheme.typography.titleMedium)
-            if (salesToday.isEmpty()) EmptyPanel("Todavía no hay ventas para hoy", "Las ventas aparecerán aquí cuando se registren y/o se cargue el historial del servidor.")
-            else salesToday.take(5).forEach { SaleRow(it, state.session?.businessTimeZone) }
+            Text("Últimas operaciones de hoy", style = MaterialTheme.typography.titleMedium)
+            if (salesToday.isEmpty()) {
+                EmptyPanel("Todavía no hay ventas para hoy", "Las operaciones aparecerán aquí cuando se registren y/o se cargue el historial del servidor.")
+            } else {
+                salesToday.take(5).forEach { SaleRow(it, state.session?.businessTimeZone) }
+            }
         } else {
             Text("Tus productos", style = MaterialTheme.typography.titleMedium)
             Text("Consulta lo que está disponible y revisa los cambios recientes.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Button(onClick = { vm.setScreen(if (state.session?.role == Roles.WORKER) SCREEN_SELL else SCREEN_CUSTOMER_CATALOG) }, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+            Button(
+                onClick = { vm.setScreen(if (state.session?.role == Roles.WORKER) SCREEN_SELL else SCREEN_CUSTOMER_CATALOG) },
+                modifier = Modifier.fillMaxWidth().height(56.dp)
+            ) {
                 Text(if (state.session?.role == Roles.WORKER) "Registrar una venta" else "Ver catálogo")
             }
-            if (state.pendingCount > 0) InfoPanel("Ventas pendientes", "${state.pendingCount} venta(s) están guardadas localmente y se enviarán al recuperar conexión.", PanelType.INFO)
+            if (state.pendingCount > 0) {
+                InfoPanel("Ventas pendientes", state.pendingCount.toString() + " venta(s) están guardadas localmente y se enviarán al recuperar conexión.", PanelType.INFO)
+            }
         }
     }
 }
@@ -1544,12 +1610,13 @@ private fun ReportsScreen(state: CafeteriaUiState, vm: CafeteriaViewModel) {
             !date.isBefore(periodStart) && date.isBefore(periodEnd)
         }.getOrDefault(false)
     }
-    val cash = sumCupExactly(salesInPeriod.filter { it.paymentMethod == PaymentMethods.CASH_CUP && it.status != "NEEDS_REVIEW" })
-    val transfer = sumCupExactly(salesInPeriod.filter { it.paymentMethod == PaymentMethods.TRANSFER_CUP && it.status != "NEEDS_REVIEW" })
-    val inventoryCash = state.dashboard?.totalInventoryValueCash
-    val inventoryTransfer = state.dashboard?.totalInventoryValueTransfer
-    val confirmedProducts = state.dashboard?.productSales.orEmpty()
-    val workers = state.dashboard?.workerSales.orEmpty()
+    val dashboard = state.dashboard
+    val totalRevenue = dashboard?.let { runCatching { Math.addExact(it.cashCup, it.transferCup) }.getOrNull() }
+    val averageTicket = dashboard?.let { if (it.saleCount > 0) totalRevenue?.div(it.saleCount) else 0L }
+    val inventoryCash = dashboard?.totalInventoryValueCash
+    val inventoryTransfer = dashboard?.totalInventoryValueTransfer
+    val confirmedProducts = dashboard?.productSales.orEmpty()
+    val workers = dashboard?.workerSales.orEmpty()
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1557,20 +1624,38 @@ private fun ReportsScreen(state: CafeteriaUiState, vm: CafeteriaViewModel) {
                 Text("Estadísticas", fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 Text(periodLabel, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
             }
-            IconButton(onClick = { vm.refreshReports() }) { Icon(Icons.Outlined.Refresh, "Actualizar estadísticas") }
+            IconButton(enabled = !state.reportLoading, onClick = { vm.refreshReports() }) { Icon(Icons.Outlined.Refresh, "Actualizar estadísticas") }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = state.reportPeriod == "DAY", onClick = { vm.refreshReports("DAY") }, label = { Text("Hoy") })
-            FilterChip(selected = state.reportPeriod == "WEEK", onClick = { vm.refreshReports("WEEK") }, label = { Text("Esta semana") })
-            FilterChip(selected = state.reportPeriod == "MONTH", onClick = { vm.refreshReports("MONTH") }, label = { Text("Este mes") })
+            FilterChip(selected = state.reportPeriod == "DAY", enabled = !state.reportLoading, onClick = { vm.refreshReports("DAY") }, label = { Text("Hoy") })
+            FilterChip(selected = state.reportPeriod == "WEEK", enabled = !state.reportLoading, onClick = { vm.refreshReports("WEEK") }, label = { Text("Esta semana") })
+            FilterChip(selected = state.reportPeriod == "MONTH", enabled = !state.reportLoading, onClick = { vm.refreshReports("MONTH") }, label = { Text("Este mes") })
+        }
+        if (state.reportLoading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary)
+        state.reportError?.let { message ->
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                shape = RoundedCornerShape(18.dp)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("No se pudieron cargar las estadísticas", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onErrorContainer)
+                    Text(message, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { vm.refreshReports() }) { Text("Reintentar") }
+                }
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SummaryCard("Efectivo", if (state.dashboard != null) exactCupLabel(state.dashboard.cashCup, null) else exactCupLabel(null, cash), Icons.Outlined.PointOfSale, Modifier.weight(1f))
-            SummaryCard("Transferencias", if (state.dashboard != null) exactCupLabel(state.dashboard.transferCup, null) else exactCupLabel(null, transfer), Icons.Outlined.CloudSync, Modifier.weight(1f))
+            SummaryCard("Ingresos totales", if (dashboard == null) "—" else totalRevenue?.let(::formatCup) ?: "Fuera de rango", Icons.Outlined.Assessment, Modifier.weight(1f))
+            SummaryCard("Ticket promedio", if (dashboard == null) "—" else averageTicket?.let(::formatCup) ?: "Fuera de rango", Icons.Outlined.PointOfSale, Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SummaryCard("Operaciones", (state.dashboard?.saleCount ?: salesInPeriod.count { it.status != "NEEDS_REVIEW" }).toString(), Icons.Outlined.Assessment, Modifier.weight(1f))
-            SummaryCard("Por reponer", (state.dashboard?.lowStockCount ?: state.products.count { !it.stockIsApproximate && !(it.saleMode == SaleModes.SUBUNIT && it.subunitsPerUnit == null && it.stockUnits == 0L) && it.stockUnits <= it.minimumStock }).toString(), Icons.Outlined.WarningAmber, Modifier.weight(1f), caution = true)
+            SummaryCard("Efectivo", dashboard?.let { formatCup(it.cashCup) } ?: "—", Icons.Outlined.PointOfSale, Modifier.weight(1f))
+            SummaryCard("Transferencias", dashboard?.let { formatCup(it.transferCup) } ?: "—", Icons.Outlined.CloudSync, Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SummaryCard("Ventas", dashboard?.saleCount?.toString() ?: "—", Icons.Outlined.Assessment, Modifier.weight(1f))
+            SummaryCard("Por reponer", dashboard?.lowStockCount?.toString() ?: "—", Icons.Outlined.WarningAmber, Modifier.weight(1f), caution = (dashboard?.lowStockCount ?: 0L) > 0L)
         }
 
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1579,8 +1664,10 @@ private fun ReportsScreen(state: CafeteriaUiState, vm: CafeteriaViewModel) {
                 Text("Cantidades reales registradas, aunque no controles existencias.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        if (confirmedProducts.isEmpty()) {
-            EmptyPanel("Sin productos vendidos", "Cuando se registren ventas confirmadas, aquí verás cuántas unidades, vasos o porciones se vendieron en el periodo.")
+        if (dashboard == null) {
+            EmptyPanel("Datos de productos no disponibles", "El servidor no ha confirmado las estadísticas de este período. Reintenta la consulta.")
+        } else if (confirmedProducts.isEmpty()) {
+            EmptyPanel("Sin productos vendidos", "No se registraron ventas confirmadas en este período.")
         } else {
             confirmedProducts.forEach { ProductSalesReportCard(it) }
         }
@@ -1616,7 +1703,7 @@ private fun ReportsScreen(state: CafeteriaUiState, vm: CafeteriaViewModel) {
             SummaryCard("Por transferencia", inventoryTransfer?.let(::formatCup) ?: "Sin dato", Icons.Outlined.CloudSync, Modifier.weight(1f))
         }
         InfoPanel("Importante", "Las cantidades vendidas se calculan desde cada artículo de las ventas, no desde el stock disponible. Por eso también se cuentan los vasos y porciones de productos sin control de existencias. Las ventas pendientes se muestran aparte para evitar duplicar o dar por confirmados datos que aún no llegaron al servidor.", PanelType.INFO)
-        Text("Operaciones del periodo", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+        Text(if (dashboard == null) "Historial local (estadísticas no confirmadas)" else "Operaciones del periodo", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
         if (salesInPeriod.isEmpty()) EmptyPanel("Sin operaciones locales", "El detalle de ventas registradas en este teléfono aparecerá aquí.") else salesInPeriod.forEach { SaleRow(it, state.session?.businessTimeZone) }
     }
 }
