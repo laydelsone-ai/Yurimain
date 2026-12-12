@@ -809,6 +809,26 @@ private fun DashboardScreen(state: CafeteriaUiState, vm: CafeteriaViewModel) {
                 SummaryCard("Stock bajo", dashboard?.lowStockCount?.toString() ?: "—", Icons.Outlined.WarningAmber, Modifier.weight(1f), caution = (dashboard?.lowStockCount ?: 0L) > 0L)
             }
 
+            Text("Productos más vendidos · " + periodLabel.lowercase(Locale("es")), style = MaterialTheme.typography.titleMedium)
+            when {
+                dashboard == null -> EmptyPanel("Datos no disponibles", "El servidor no ha confirmado el rendimiento de productos para este período.")
+                dashboard.productSales.isEmpty() -> EmptyPanel("Sin ventas confirmadas", "No hay productos vendidos en el período seleccionado.")
+                else -> dashboard.productSales.take(3).forEach { DashboardProductMetric(it) }
+            }
+
+            Text("Rendimiento del equipo · " + periodLabel.lowercase(Locale("es")), style = MaterialTheme.typography.titleMedium)
+            when {
+                dashboard == null -> EmptyPanel("Datos no disponibles", "El rendimiento aparecerá cuando se confirmen las estadísticas.")
+                dashboard.workerSales.isEmpty() -> EmptyPanel("Sin ventas confirmadas", "Ninguna persona del equipo registró ventas en este período.")
+                else -> dashboard.workerSales.take(3).forEach { DashboardWorkerMetric(it) }
+            }
+
+            Text("Valor estimado del inventario", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SummaryCard("Efectivo", dashboard?.totalInventoryValueCash?.let(::formatCup) ?: "—", Icons.Outlined.Inventory2, Modifier.weight(1f))
+                SummaryCard("Transferencia", dashboard?.totalInventoryValueTransfer?.let(::formatCup) ?: "—", Icons.Outlined.CloudSync, Modifier.weight(1f))
+            }
+
             Text("Accesos rápidos", style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 QuickAction("Añadir producto", Icons.Outlined.Add, Modifier.weight(1f)) { vm.setScreen(SCREEN_PRODUCTS) }
@@ -836,6 +856,52 @@ private fun DashboardScreen(state: CafeteriaUiState, vm: CafeteriaViewModel) {
             if (state.pendingCount > 0) {
                 InfoPanel("Ventas pendientes", state.pendingCount.toString() + " venta(s) están guardadas localmente y se enviarán al recuperar conexión.", PanelType.INFO)
             }
+        }
+    }
+}
+
+@Composable
+private fun DashboardProductMetric(item: ProductSalesSummary) {
+    val quantity = buildList {
+        if (item.unitQuantity > 0) add(item.unitQuantity.toString() + " " + item.unitName)
+        if (item.subunitQuantity > 0) add(item.subunitQuantity.toString() + " " + (item.subunitName ?: "porciones"))
+    }.joinToString(" · ").ifBlank { "Sin cantidad" }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(item.productName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(quantity, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+            }
+            Text(formatCup(item.totalCup), color = accentColor(), fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun DashboardWorkerMetric(item: WorkerSalesSummary) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(item.workerName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(item.saleCount.toString() + " ventas confirmadas", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+            }
+            Text(formatCup(item.totalCup), color = accentColor(), fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -1535,17 +1601,118 @@ private fun SellScreen(state: CafeteriaUiState, vm: CafeteriaViewModel) {
 
 @Composable
 private fun SalesScreen(state: CafeteriaUiState, vm: CafeteriaViewModel) {
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    var search by remember { mutableStateOf("") }
+    var period by remember { mutableStateOf("ALL") }
+    var payment by remember { mutableStateOf("ALL") }
+    val businessZone = remember(state.session?.businessTimeZone) {
+        runCatching { ZoneId.of(state.session?.businessTimeZone ?: "America/Havana") }
+            .getOrDefault(ZoneId.of("America/Havana"))
+    }
+    val today = LocalDate.now(businessZone)
+    val periodStart = when (period) {
+        "DAY" -> today
+        "WEEK" -> today.with(java.time.DayOfWeek.MONDAY)
+        "MONTH" -> today.withDayOfMonth(1)
+        else -> null
+    }
+    val periodEnd = when (period) {
+        "DAY" -> periodStart?.plusDays(1)
+        "WEEK" -> periodStart?.plusWeeks(1)
+        "MONTH" -> periodStart?.plusMonths(1)
+        else -> null
+    }
+    val filteredSales = state.sales.filter { sale ->
+        val query = search.trim()
+        val matchesSearch = query.isBlank() ||
+            sale.summary.contains(query, ignoreCase = true) ||
+            sale.workerName.contains(query, ignoreCase = true)
+        val matchesPayment = when (payment) {
+            PaymentMethods.CASH_CUP -> sale.paymentMethod == PaymentMethods.CASH_CUP
+            PaymentMethods.TRANSFER_CUP -> sale.paymentMethod == PaymentMethods.TRANSFER_CUP
+            else -> true
+        }
+        val matchesPeriod = if (periodStart == null || periodEnd == null) {
+            true
+        } else {
+            runCatching {
+                val saleDate = OffsetDateTime.parse(sale.soldAt)
+                    .atZoneSameInstant(businessZone).toLocalDate()
+                !saleDate.isBefore(periodStart) && saleDate.isBefore(periodEnd)
+            }.getOrDefault(false)
+        }
+        matchesSearch && matchesPayment && matchesPeriod
+    }
+
+    Column(
+        Modifier.fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(if (state.session?.role == Roles.WORKER) "Mis ventas" else "Ventas", style = MaterialTheme.typography.headlineMedium)
-                Text("Registro por hora, trabajadora y método de pago", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                Text(if (state.session?.role == Roles.WORKER) "Mis ventas" else "Historial de ventas", style = MaterialTheme.typography.headlineMedium)
+                Text("Operaciones, importes y estado de sincronización", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
             }
             IconButton(onClick = vm::refreshSales) { Icon(Icons.Outlined.Refresh, "Actualizar") }
         }
-        if (state.sales.isEmpty()) EmptyPanel("Todavía no hay ventas", "Las operaciones aparecerán aquí una vez registradas.")
-        else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
-            items(state.sales, key = { it.id }) { sale -> SaleRow(sale, state.session?.businessTimeZone, if (sale.workerId == state.session?.userId) ({ vm.retrySale(sale.id) }) else null) }
+        OutlinedTextField(
+            value = search,
+            onValueChange = { search = it },
+            modifier = Modifier.fillMaxWidth(),
+            leadingIcon = { Icon(Icons.Outlined.Search, null) },
+            label = { Text("Buscar producto o trabajadora") },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp)
+        )
+        Text("Período", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            listOf("ALL" to "Todas", "DAY" to "Hoy", "WEEK" to "Esta semana", "MONTH" to "Este mes").forEach { (value, label) ->
+                FilterChip(selected = period == value, onClick = { period = value }, label = { Text(label) })
+            }
+        }
+        Text("Método de pago", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            FilterChip(selected = payment == "ALL", onClick = { payment = "ALL" }, label = { Text("Todos") })
+            FilterChip(selected = payment == PaymentMethods.CASH_CUP, onClick = { payment = PaymentMethods.CASH_CUP }, label = { Text("Efectivo") })
+            FilterChip(selected = payment == PaymentMethods.TRANSFER_CUP, onClick = { payment = PaymentMethods.TRANSFER_CUP }, label = { Text("Transferencia") })
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(filteredSales.size.toString() + " operaciones", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                if (state.online) "Datos sincronizados y locales" else "Historial local · sin conexión",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall
+            )
+        }
+        when {
+            state.sales.isEmpty() -> {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    EmptyPanel("Todavía no hay ventas", "Las operaciones aparecerán aquí una vez registradas.")
+                }
+            }
+            filteredSales.isEmpty() -> {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    EmptyPanel("No hay operaciones con estos filtros", "Cambia el período, el método de pago o el texto de búsqueda.")
+                }
+            }
+            else -> LazyColumn(
+                Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(bottom = 12.dp)
+            ) {
+                items(filteredSales, key = { it.id }) { sale ->
+                    SaleRow(
+                        sale,
+                        state.session?.businessTimeZone,
+                        if (sale.workerId == state.session?.userId) ({ vm.retrySale(sale.id) }) else null
+                    )
+                }
+            }
         }
     }
 }
@@ -1896,37 +2063,121 @@ private fun AnnouncementEditorDialog(busy: Boolean, businessTimeZone: String, on
 @Composable
 private fun TeamScreen(state: CafeteriaUiState, vm: CafeteriaViewModel) {
     var showAdd by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val periodLabel = when (state.reportPeriod) {
+        "WEEK" -> "esta semana"
+        "MONTH" -> "este mes"
+        else -> "hoy"
+    }
+    val workerStats = state.dashboard?.workerSales.orEmpty().associateBy { it.workerId }
+
+    Column(
+        Modifier.fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) { Text("Equipo", fontSize = 24.sp, fontWeight = FontWeight.Bold); Text("Cada trabajadora tiene su propio acceso.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp) }
+            Column(Modifier.weight(1f)) {
+                Text("Equipo", style = MaterialTheme.typography.headlineMedium)
+                Text("Cuentas, actividad y rendimiento", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+            }
             IconButton(onClick = vm::refreshTeam) { Icon(Icons.Outlined.Refresh, "Actualizar equipo") }
         }
-        Button(onClick = { showAdd = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.Add, null); Spacer(Modifier.width(8.dp)); Text("Añadir trabajadora") }
-        if (state.team.isEmpty()) EmptyPanel("No hay cuentas de trabajadoras cargadas", "Añade una cuenta cuando el servicio esté conectado.")
-        else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(state.team, key = { it.id }) { member ->
-                Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(42.dp).clip(CircleShape).background(accentContainerColor()), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Group, null, tint = accentColor()) }
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(member.displayName, fontWeight = FontWeight.SemiBold)
-                            Text(member.identifier, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(if (member.active) "Cuenta activa" else "Cuenta desactivada", fontSize = 11.sp, color = if (member.active) successColor() else MaterialTheme.colorScheme.error)
-                        }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(member.role, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            TextButton(
-                                onClick = { vm.setWorkerActive(member.id, !member.active) },
-                                enabled = !state.busy
-                            ) { Text(if (member.active) "Desactivar" else "Activar", fontSize = 11.sp) }
+        Text("Rendimiento · " + periodLabel, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            FilterChip(selected = state.reportPeriod == "DAY", enabled = !state.reportLoading, onClick = { vm.refreshReports("DAY") }, label = { Text("Hoy") })
+            FilterChip(selected = state.reportPeriod == "WEEK", enabled = !state.reportLoading, onClick = { vm.refreshReports("WEEK") }, label = { Text("Esta semana") })
+            FilterChip(selected = state.reportPeriod == "MONTH", enabled = !state.reportLoading, onClick = { vm.refreshReports("MONTH") }, label = { Text("Este mes") })
+        }
+        if (state.reportLoading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary)
+        state.reportError?.let {
+            InfoPanel("Rendimiento no actualizado", it, PanelType.ERROR)
+        }
+        Button(onClick = { showAdd = true }, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Outlined.Add, null)
+            Spacer(Modifier.width(8.dp))
+            Text("Añadir trabajadora")
+        }
+        if (state.team.isEmpty()) {
+            EmptyPanel("No hay cuentas de trabajadoras cargadas", "Añade una cuenta cuando el servicio esté conectado.")
+        } else {
+            LazyColumn(
+                Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(9.dp),
+                contentPadding = PaddingValues(bottom = 12.dp)
+            ) {
+                items(state.team, key = { it.id }) { member ->
+                    val stats = workerStats[member.id]
+                    Card(
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    Modifier.size(46.dp).clip(CircleShape).background(accentContainerColor()),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Outlined.Group, null, tint = accentColor(), modifier = Modifier.size(23.dp))
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(member.displayName, fontWeight = FontWeight.SemiBold)
+                                    Text(member.identifier, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        if (member.active) "Cuenta activa" else "Cuenta desactivada",
+                                        fontSize = 11.sp,
+                                        color = if (member.active) successColor() else MaterialTheme.colorScheme.error
+                                    )
+                                }
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(member.role, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    TextButton(
+                                        onClick = { vm.setWorkerActive(member.id, !member.active) },
+                                        enabled = !state.busy
+                                    ) {
+                                        Text(if (member.active) "Desactivar" else "Activar", fontSize = 11.sp)
+                                    }
+                                }
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            if (stats != null) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Column {
+                                        Text("Ventas", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(stats.saleCount.toString(), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text("Recaudado · CUP", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(formatCup(stats.totalCup), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, color = accentColor())
+                                    }
+                                }
+                                Text(
+                                    "Efectivo " + formatCup(stats.cashCup) + " · Transferencias " + formatCup(stats.transferCup),
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                Text(
+                                    if (state.dashboard == null) "Rendimiento " + periodLabel + ": no disponible hasta confirmar las estadísticas."
+                                    else "Sin ventas confirmadas " + periodLabel + ".",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
             }
         }
     }
-    if (showAdd) AddWorkerDialog(state.busy, onDismiss = { showAdd = false }, onSave = { n, i, p -> vm.addWorker(n, i, p) { showAdd = false } })
+    if (showAdd) AddWorkerDialog(
+        state.busy,
+        onDismiss = { showAdd = false },
+        onSave = { name, identifier, password -> vm.addWorker(name, identifier, password) { showAdd = false } }
+    )
 }
 
 @Composable
