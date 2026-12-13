@@ -1136,6 +1136,7 @@ private fun QuickAction(label: String, icon: ImageVector, modifier: Modifier = M
     }
 }
 
+
 @Composable
 private fun ProductsScreen(state: CafeteriaUiState, vm: CafeteriaViewModel, role: String) {
     var showCreate by remember { mutableStateOf(false) }
@@ -1169,72 +1170,108 @@ private fun ProductsScreen(state: CafeteriaUiState, vm: CafeteriaViewModel, role
     }
     val cartPreviewTotal = cartPreviewMethod?.let { runCatching { SaleCartCalculator.total(cart, it) }.getOrNull() }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(if (owner) "Inventario" else if (state.screen == SCREEN_SELL) "Punto de venta" else "Productos", style = MaterialTheme.typography.headlineMedium)
-                Text(activeProducts.size.toString() + " productos activos", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 15.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(11.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(if (owner) "GESTIÓN DE PRODUCTOS" else "CATÁLOGO DE VENTA", color = Color(0xFF9B7059), style = MaterialTheme.typography.labelSmall, letterSpacing = 1.7.sp)
+                Text(if (owner) "Inventario" else "Punto de venta", style = MaterialTheme.typography.headlineMedium, color = Color(0xFF38241B))
+                Text("${filtered.size} de ${activeProducts.size} productos activos", color = Color(0xFF8A766A), style = MaterialTheme.typography.bodySmall)
             }
-            IconButton(onClick = vm::refreshProducts) { Icon(Icons.Outlined.Refresh, "Actualizar") }
-            if (owner) Button(onClick = { showCreate = true }, contentPadding = PaddingValues(horizontal = 12.dp)) {
-                Icon(Icons.Outlined.Add, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Añadir")
+            if (owner) {
+                Button(
+                    onClick = { showCreate = true },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF754834), contentColor = Color.White),
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 13.dp, vertical = 10.dp)
+                ) {
+                    Icon(Icons.Outlined.Add, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Nuevo")
+                }
+            } else {
+                IconButton(onClick = vm::refreshProducts) { Icon(Icons.Outlined.Refresh, "Actualizar", tint = Color(0xFF754834)) }
             }
         }
+
         OutlinedTextField(
-            value = state.search, onValueChange = vm::setSearch, modifier = Modifier.fillMaxWidth(),
-            leadingIcon = { Icon(Icons.Outlined.Search, null) }, label = { Text(if (owner) "Buscar en inventario" else "Buscar producto") }, singleLine = true,
-            shape = RoundedCornerShape(16.dp)
+            value = state.search,
+            onValueChange = vm::setSearch,
+            modifier = Modifier.fillMaxWidth(),
+            leadingIcon = { Icon(Icons.Outlined.Search, null, tint = Color(0xFF9B7059)) },
+            label = { Text(if (owner) "Buscar en inventario" else "Buscar producto o categoría") },
+            singleLine = true,
+            shape = RoundedCornerShape(17.dp),
+            colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                unfocusedContainerColor = Color(0xFFFFFCF8),
+                focusedContainerColor = Color(0xFFFFFCF8),
+                unfocusedBorderColor = Color(0xFFE4D8CE),
+                focusedBorderColor = Color(0xFF9B6347)
+            )
         )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Categoría", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-            Spacer(Modifier.width(8.dp))
-            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                categories.forEach { category -> FilterChip(selected = state.category == category, onClick = { vm.setCategory(category) }, label = { Text(category, maxLines = 1) }) }
+
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            categories.forEach { category ->
+                FilterChip(
+                    selected = state.category == category,
+                    onClick = { vm.setCategory(category) },
+                    label = { Text(category, maxLines = 1) },
+                    colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Color(0xFF754834),
+                        selectedLabelColor = Color.White,
+                        containerColor = Color(0xFFFFFCF8),
+                        labelColor = Color(0xFF6E594D)
+                    )
+                )
             }
             if (owner && categories.size > 1) {
-                TextButton(onClick = { renamingCategory = true }, contentPadding = PaddingValues(horizontal = 4.dp)) { Text("Editar", fontSize = 11.sp) }
+                FilterChip(selected = false, onClick = { renamingCategory = true }, label = { Text("Editar categorías") })
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Ordenar por", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (owner) "Existencias y precios" else "Elige lo que vas a vender", style = MaterialTheme.typography.titleMedium, color = Color(0xFF493025), modifier = Modifier.weight(1f))
             SortSelector(state.sortBy, vm::setSort)
-            IconButton(onClick = vm::toggleSortDirection) {
-                Icon(if (state.ascending) Icons.Outlined.ArrowUpward else Icons.Outlined.ArrowDownward, if (state.ascending) "Ascendente" else "Descendente")
+            IconButton(onClick = vm::toggleSortDirection, modifier = Modifier.size(34.dp)) {
+                Icon(if (state.ascending) Icons.Outlined.ArrowUpward else Icons.Outlined.ArrowDownward, "Cambiar orden", tint = Color(0xFF754834))
             }
-            Text(if (state.ascending) "Ascendente" else "Descendente", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
         }
+
         if (filtered.isEmpty()) {
-            EmptyPanel(
-                if (state.products.isEmpty()) "No hay productos cargados" else "No se encontraron productos",
-                if (state.products.isEmpty()) "Conecta la app al servicio y actualiza el catálogo. No se han añadido artículos de demostración." else "Prueba otro nombre o categoría."
-            )
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                EmptyPanel(
+                    if (state.products.isEmpty()) "Todavía no hay productos" else "No encontramos ese producto",
+                    if (state.products.isEmpty()) "Actualiza el catálogo cuando haya conexión. No se han añadido artículos de demostración."
+                    else "Prueba otra categoría o modifica la búsqueda."
+                )
+            }
         } else {
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
-                items(filtered, key = { it.id }) { product ->
-                    ProductCard(
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 154.dp),
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(11.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(bottom = 10.dp)
+            ) {
+                gridItems(filtered, key = { it.id }) { product ->
+                    val untrackedSubunitOnly = product.saleMode == SaleModes.SUBUNIT && product.subunitsPerUnit == null && product.stockUnits == 0L
+                    val hasTrackedStock = product.stockUnits > 0L || (product.saleMode != SaleModes.UNIT && (product.stockSubunits ?: 0L) > 0L)
+                    val canSell = !product.stockIsApproximate && (hasTrackedStock || untrackedSubunitOnly)
+                    ProductCommerceTile(
                         product = product,
                         owner = owner,
-                        onClick = {
-                            val untrackedSubunitOnly = product.saleMode == SaleModes.SUBUNIT &&
-                                product.subunitsPerUnit == null && product.stockUnits == 0L
-                            val hasTrackedStock = product.stockUnits > 0L ||
-                                (product.saleMode != SaleModes.UNIT && (product.stockSubunits ?: 0L) > 0L)
-                            if (owner) editing = product
-                            else if (!product.stockIsApproximate && (hasTrackedStock || untrackedSubunitOnly)) cartEditing = product
-                        },
+                        sellLabel = if (owner) "Vender" else "Añadir",
+                        onOpen = { if (owner) editing = product else if (canSell) cartEditing = product },
                         onEdit = { editing = product },
                         onAdjust = { adjusting = product },
                         onCount = { counting = product },
                         onDeactivate = { deactivating = product },
-                        onSell = {
-                            val untrackedSubunitOnly = product.saleMode == SaleModes.SUBUNIT &&
-                                product.subunitsPerUnit == null && product.stockUnits == 0L
-                            val hasTrackedStock = product.stockUnits > 0L ||
-                                (product.saleMode != SaleModes.UNIT && (product.stockSubunits ?: 0L) > 0L)
-                            if (owner) selectedSale = product
-                            else if (!product.stockIsApproximate && (hasTrackedStock || untrackedSubunitOnly)) cartEditing = product
-                        },
-                        sellLabel = if (owner) "Vender" else "Añadir"
+                        onSell = { if (owner) selectedSale = product else if (canSell) cartEditing = product }
                     )
                 }
             }
@@ -1243,25 +1280,28 @@ private fun ProductsScreen(state: CafeteriaUiState, vm: CafeteriaViewModel, role
         if (!owner && cart.isNotEmpty()) {
             Card(
                 modifier = Modifier.fillMaxWidth().clickable { cartCheckout = true },
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                shape = RoundedCornerShape(21.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF352119)),
+                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
             ) {
-                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(42.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Outlined.PointOfSale, null, tint = accentColor())
+                Row(Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.PointOfSale, null, tint = Color(0xFFFFE6D9))
                     }
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(11.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("Carrito · " + cart.size + " producto(s)", fontWeight = FontWeight.SemiBold)
+                        Text("Carrito · ${cart.size} producto(s)", color = Color.White, fontWeight = FontWeight.Bold)
                         Text(
-                            cartPreviewTotal?.let { (if (cartPreviewMethod == PaymentMethods.CASH_CUP) "Efectivo · " else "Transferencia · ") + formatCup(it) }
-                                ?: "Revisa los importes",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.labelMedium
+                            cartPreviewTotal?.let { (if (cartPreviewMethod == PaymentMethods.CASH_CUP) "Efectivo · " else "Transferencia · ") + formatCup(it) } ?: "Revisa los importes",
+                            color = Color(0xFFE8CFC0),
+                            style = MaterialTheme.typography.labelSmall
                         )
                     }
-                    Button(onClick = { cartCheckout = true }, shape = RoundedCornerShape(12.dp)) { Text("Revisar") }
+                    Button(
+                        onClick = { cartCheckout = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE7C5B0), contentColor = Color(0xFF392319)),
+                        shape = RoundedCornerShape(13.dp)
+                    ) { Text("Cobrar") }
                 }
             }
         }
@@ -1285,9 +1325,7 @@ private fun ProductsScreen(state: CafeteriaUiState, vm: CafeteriaViewModel, role
             dismissButton = { TextButton(onClick = { deactivating = null }, enabled = !state.busy) { Text("Cancelar") } }
         )
     }
-
     selectedSale?.let { product -> SellDialog(product, state.busy, onDismiss = { selectedSale = null }, onConfirm = { units, subunits, method -> vm.recordSale(product, units, subunits, method) { selectedSale = null } }) }
-
     cartEditing?.let { product ->
         val existing = cart.firstOrNull { it.product.id == product.id }
         CartItemDialog(
@@ -1304,7 +1342,6 @@ private fun ProductsScreen(state: CafeteriaUiState, vm: CafeteriaViewModel, role
             }
         )
     }
-
     if (cartCheckout && cart.isNotEmpty()) {
         CartCheckoutDialog(
             lines = cart,
@@ -1318,10 +1355,7 @@ private fun ProductsScreen(state: CafeteriaUiState, vm: CafeteriaViewModel, role
             onRemove = { productId ->
                 val remaining = cart.filterNot { it.product.id == productId }
                 cart = remaining
-                if (remaining.isEmpty()) {
-                    cartCheckout = false
-                    returnToCartSummary = false
-                }
+                if (remaining.isEmpty()) { cartCheckout = false; returnToCartSummary = false }
             },
             onConfirm = { method ->
                 vm.recordCartSale(cart, method) {
@@ -1334,6 +1368,125 @@ private fun ProductsScreen(state: CafeteriaUiState, vm: CafeteriaViewModel, role
     }
 }
 
+@Composable
+private fun ProductCommerceTile(
+    product: ProductEntity,
+    owner: Boolean,
+    sellLabel: String,
+    onOpen: () -> Unit,
+    onEdit: () -> Unit,
+    onAdjust: () -> Unit,
+    onCount: () -> Unit,
+    onDeactivate: () -> Unit,
+    onSell: () -> Unit
+) {
+    val untrackedPortionOnly = product.saleMode == SaleModes.SUBUNIT && product.subunitsPerUnit == null && product.stockUnits == 0L
+    val low = !product.stockIsApproximate && !untrackedPortionOnly && product.stockUnits <= product.minimumStock
+    val out = !product.stockIsApproximate && !untrackedPortionOnly && product.stockUnits <= 0L &&
+        (product.saleMode == SaleModes.UNIT || (product.stockSubunits ?: 0L) <= 0L)
+    var menu by remember { mutableStateOf(false) }
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen),
+        shape = RoundedCornerShape(21.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFCF8)),
+        border = BorderStroke(1.dp, if (low) Color(0xFFD8A77D) else Color(0xFFE7DCD2))
+    ) {
+        Column(Modifier.fillMaxWidth().padding(9.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box {
+                ProductImage(product.imageUrl, Modifier.fillMaxWidth().height(116.dp))
+                Surface(
+                    Modifier.align(Alignment.TopStart).padding(7.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color(0xFF2D1C16).copy(alpha = 0.88f)
+                ) {
+                    Text(
+                        product.categoryName.uppercase(Locale("es")),
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                        color = Color(0xFFFFE9DA),
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1
+                    )
+                }
+                if (owner) {
+                    Box(Modifier.align(Alignment.TopEnd).padding(1.dp)) {
+                        IconButton(onClick = { menu = true }, modifier = Modifier.size(34.dp)) {
+                            Icon(Icons.Outlined.MoreVert, "Acciones del producto", tint = Color(0xFF3F291E))
+                        }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(text = { Text("Editar") }, enabled = !product.stockIsApproximate, leadingIcon = { Icon(Icons.Outlined.Edit, null) }, onClick = { menu = false; onEdit() })
+                            DropdownMenuItem(text = { Text("Ajustar inventario") }, enabled = !product.stockIsApproximate, leadingIcon = { Icon(Icons.Outlined.Add, null) }, onClick = { menu = false; onAdjust() })
+                            DropdownMenuItem(text = { Text("Conteo físico") }, enabled = !product.stockIsApproximate, leadingIcon = { Icon(Icons.Outlined.CheckCircle, null) }, onClick = { menu = false; onCount() })
+                            DropdownMenuItem(text = { Text("Desactivar", color = MaterialTheme.colorScheme.error) }, leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) }, onClick = { menu = false; onDeactivate() })
+                        }
+                    }
+                }
+                if (out || low || product.stockIsApproximate) {
+                    Surface(
+                        Modifier.align(Alignment.BottomStart).padding(7.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        color = when {
+                            out -> Color(0xFF9A3D32)
+                            low -> Color(0xFFB8794C)
+                            else -> Color(0xFF66554B)
+                        }
+                    ) {
+                        Text(
+                            when {
+                                out -> "AGOTADO"
+                                product.stockIsApproximate -> "STOCK POR ACTUALIZAR"
+                                else -> "STOCK BAJO"
+                            },
+                            Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                }
+            }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(product.name, color = Color(0xFF38241B), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis)
+                val primaryPrice = product.unitPriceCup ?: product.subunitPriceCup
+                val priceUnit = if (product.unitPriceCup != null) product.unitName else (product.subunitName ?: "porción")
+                Text(
+                    if (primaryPrice != null) formatCup(primaryPrice) + " / " + priceUnit else "Precio no disponible",
+                    color = Color(0xFF87553B),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (owner) {
+                    Text(
+                        when {
+                            product.stockIsApproximate -> "Existencias por actualizar"
+                            untrackedPortionOnly -> "Porciones · sin equivalencia"
+                            else -> stockLabel(product)
+                        },
+                        color = if (low) Color(0xFFAC6C43) else Color(0xFF8A766A),
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                } else {
+                    Text(if (out) "No disponible" else "Disponible para venta", color = if (out) Color(0xFF9A3D32) else Color(0xFF638066), style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            Button(
+                onClick = onSell,
+                enabled = if (owner) true else !out && !product.stockIsApproximate,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (owner) Color(0xFF754834) else Color(0xFF3B2A21),
+                    contentColor = Color.White,
+                    disabledContainerColor = Color(0xFFE5DCD5),
+                    disabledContentColor = Color(0xFF9C8F86)
+                ),
+                shape = RoundedCornerShape(13.dp),
+                contentPadding = PaddingValues(vertical = 8.dp)
+            ) { Text(sellLabel, style = MaterialTheme.typography.labelLarge) }
+        }
+    }
+}
 @Composable
 private fun SortSelector(value: String, onChange: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
