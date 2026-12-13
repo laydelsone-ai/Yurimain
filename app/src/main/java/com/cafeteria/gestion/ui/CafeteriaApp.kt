@@ -744,15 +744,15 @@ private fun StationScreen(state: CafeteriaUiState, vm: CafeteriaViewModel) {
     }
 }
 
+
 @Composable
 private fun DashboardScreen(state: CafeteriaUiState, vm: CafeteriaViewModel) {
     val businessZone = remember(state.session?.businessTimeZone) {
         runCatching { ZoneId.of(state.session?.businessTimeZone ?: "America/Havana") }.getOrDefault(ZoneId.of("America/Havana"))
     }
-    val today = LocalDate.now(businessZone).toString()
+    val today = LocalDate.now(businessZone)
     val salesToday = state.sales.filter { sale ->
-        runCatching { OffsetDateTime.parse(sale.soldAt).atZoneSameInstant(businessZone).toLocalDate().toString() == today }
-            .getOrDefault(false)
+        runCatching { OffsetDateTime.parse(sale.soldAt).atZoneSameInstant(businessZone).toLocalDate() == today }.getOrDefault(false)
     }
     val exactProducts = state.products.filter { !it.stockIsApproximate }
     val lowStockProducts = exactProducts.filter { product ->
@@ -761,12 +761,8 @@ private fun DashboardScreen(state: CafeteriaUiState, vm: CafeteriaViewModel) {
     }.sortedBy { it.stockUnits }
     val owner = state.session?.role == Roles.OWNER
     val dashboard = state.dashboard
-    val totalRevenue = dashboard?.let {
-        runCatching { Math.addExact(it.cashCup, it.transferCup) }.getOrNull()
-    }
-    val averageTicket = dashboard?.let {
-        if (it.saleCount > 0) totalRevenue?.div(it.saleCount) else 0L
-    }
+    val revenue = dashboard?.let { runCatching { Math.addExact(it.cashCup, it.transferCup) }.getOrNull() }
+    val averageTicket = dashboard?.let { if (it.saleCount > 0) revenue?.div(it.saleCount) else 0L }
     val periodLabel = when (state.reportPeriod) {
         "WEEK" -> "Esta semana"
         "MONTH" -> "Este mes"
@@ -774,153 +770,269 @@ private fun DashboardScreen(state: CafeteriaUiState, vm: CafeteriaViewModel) {
     }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 17.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(17.dp)
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Column {
-                Text("Hola, " + (state.session?.displayName?.substringBefore(' ') ?: ""), style = MaterialTheme.typography.headlineMedium)
-                Text("ADENIUM COOfE · " + today, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("PANEL DE CONTROL", color = Color(0xFF9B7059), style = MaterialTheme.typography.labelSmall, letterSpacing = 1.8.sp)
+                Text("Hola, " + (state.session?.displayName?.substringBefore(' ') ?: "bienvenido"), style = MaterialTheme.typography.headlineSmall, color = Color(0xFF38241B))
+                Text(
+                    today.format(DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM", Locale("es", "ES"))).replaceFirstChar { it.uppercase() },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF8A766A)
+                )
             }
-            IconButton(onClick = vm::refreshAll) { Icon(Icons.Outlined.Refresh, "Actualizar") }
+            Box(Modifier.size(48.dp).clip(CircleShape).background(Color(0xFFE8D6C9)), contentAlignment = Alignment.Center) {
+                Text(state.session?.displayName?.firstOrNull()?.uppercase() ?: "A", color = Color(0xFF754834), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            }
         }
 
         if (owner) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
                 FilterChip(selected = state.reportPeriod == "DAY", enabled = !state.reportLoading, onClick = { vm.refreshReports("DAY") }, label = { Text("Hoy") })
-                FilterChip(selected = state.reportPeriod == "WEEK", enabled = !state.reportLoading, onClick = { vm.refreshReports("WEEK") }, label = { Text("Esta semana") })
-                FilterChip(selected = state.reportPeriod == "MONTH", enabled = !state.reportLoading, onClick = { vm.refreshReports("MONTH") }, label = { Text("Este mes") })
+                FilterChip(selected = state.reportPeriod == "WEEK", enabled = !state.reportLoading, onClick = { vm.refreshReports("WEEK") }, label = { Text("Semana") })
+                FilterChip(selected = state.reportPeriod == "MONTH", enabled = !state.reportLoading, onClick = { vm.refreshReports("MONTH") }, label = { Text("Mes") })
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = vm::refreshAll, enabled = !state.busy) { Icon(Icons.Outlined.Refresh, "Actualizar", tint = Color(0xFF754834)) }
             }
-            if (state.reportLoading) {
-                LinearProgressIndicator(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary)
-            }
+            if (state.reportLoading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Color(0xFF9B6347))
             state.reportError?.let { message ->
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                    shape = RoundedCornerShape(18.dp)
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFF7E4DF)),
+                    border = BorderStroke(1.dp, Color(0xFFE8C5BC))
                 ) {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("No se pudieron actualizar las estadísticas", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onErrorContainer)
-                        Text(message, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall)
-                        TextButton(onClick = { vm.refreshReports() }) { Text("Reintentar") }
+                        Text("No se pudieron actualizar las estadísticas", fontWeight = FontWeight.Bold, color = Color(0xFF8E3429))
+                        Text(message, color = Color(0xFF754A40), style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = { vm.refreshReports() }) { Text("Reintentar", color = Color(0xFF8E3429)) }
                     }
                 }
             }
 
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
-                    .background(Brush.linearGradient(listOf(Color(0xFF302019), Color(0xFF56382B), Color(0xFF79523D))))
-                    .tileBackdrop(Color(0xFFFFE4CE).copy(alpha = 0.08f))
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(28.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF352119)),
+                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
             ) {
-                Text("INGRESOS · " + periodLabel.uppercase(Locale("es")), color = Color(0xFFF0C9AF), style = MaterialTheme.typography.labelMedium, letterSpacing = 1.4.sp)
-                Text(
-                    if (dashboard == null) "—" else totalRevenue?.let(::formatCup) ?: "Fuera de rango",
-                    color = Color(0xFFFFF7F0),
-                    style = MaterialTheme.typography.displaySmall
-                )
-                Text(
-                    dashboard?.let { it.saleCount.toString() + " ventas confirmadas" } ?: "Datos del servidor no disponibles",
-                    color = Color(0xFFE9D4C5),
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Spacer(Modifier.height(8.dp))
-                if (dashboard != null) {
-                    val cashPart = dashboard.cashCup.coerceAtLeast(0L).toFloat()
-                    val transferPart = dashboard.transferCup.coerceAtLeast(0L).toFloat()
-                    val sumParts = cashPart + transferPart
-                    Row(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(Color.White.copy(alpha = 0.16f))) {
-                        if (sumParts > 0f) {
-                            Box(Modifier.weight(maxOf(cashPart, 0.001f)).fillMaxHeight().background(Color(0xFFE9A77F)))
-                            Box(Modifier.weight(maxOf(transferPart, 0.001f)).fillMaxHeight().background(Color(0xFFA8C9A8)))
+                Column(
+                    Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF352119), Color(0xFF573725), Color(0xFF76513A)))).padding(21.dp),
+                    verticalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("INGRESOS DEL NEGOCIO", color = Color(0xFFE7C5B1), style = MaterialTheme.typography.labelMedium, letterSpacing = 1.5.sp)
+                        Surface(shape = RoundedCornerShape(50), color = Color.White.copy(alpha = 0.12f)) {
+                            Text(periodLabel.uppercase(Locale("es")), modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp), color = Color(0xFFFFEDE2), style = MaterialTheme.typography.labelSmall)
                         }
                     }
-                    Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Efectivo " + formatCup(dashboard.cashCup), color = Color(0xFFFFD5BB), style = MaterialTheme.typography.labelMedium)
-                        Text("Transferencia " + formatCup(dashboard.transferCup), color = Color(0xFFD6EBD3), style = MaterialTheme.typography.labelMedium)
-                    }
-                }
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SummaryCard("Ticket promedio", if (dashboard == null) "—" else averageTicket?.let(::formatCup) ?: "Fuera de rango", Icons.Outlined.Assessment, Modifier.weight(1f))
-                SummaryCard("Ventas", dashboard?.saleCount?.toString() ?: "—", Icons.Outlined.PointOfSale, Modifier.weight(1f))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SummaryCard("Sin enviar", state.pendingCount.toString(), Icons.Outlined.CloudSync, Modifier.weight(1f), caution = state.pendingCount > 0)
-                SummaryCard("Stock bajo", dashboard?.lowStockCount?.toString() ?: "—", Icons.Outlined.WarningAmber, Modifier.weight(1f), caution = (dashboard?.lowStockCount ?: 0L) > 0L)
-            }
-
-            Text("Productos más vendidos · " + periodLabel.lowercase(Locale("es")), style = MaterialTheme.typography.titleMedium)
-            when {
-                dashboard == null -> EmptyPanel("Datos no disponibles", "El servidor no ha confirmado el rendimiento de productos para este período.")
-                dashboard.productSales.isEmpty() -> EmptyPanel("Sin ventas confirmadas", "No hay productos vendidos en el período seleccionado.")
-                else -> dashboard.productSales.take(3).forEach { DashboardProductMetric(it) }
-            }
-
-            Text("Rendimiento del equipo · " + periodLabel.lowercase(Locale("es")), style = MaterialTheme.typography.titleMedium)
-            when {
-                dashboard == null -> EmptyPanel("Datos no disponibles", "El rendimiento aparecerá cuando se confirmen las estadísticas.")
-                dashboard.workerSales.isEmpty() -> EmptyPanel("Sin ventas confirmadas", "Ninguna persona del equipo registró ventas en este período.")
-                else -> dashboard.workerSales.take(3).forEach { DashboardWorkerMetric(it) }
-            }
-
-            Text("Valor estimado del inventario", style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SummaryCard("Efectivo", dashboard?.totalInventoryValueCash?.let(::formatCup) ?: "—", Icons.Outlined.Inventory2, Modifier.weight(1f))
-                SummaryCard("Transferencia", dashboard?.totalInventoryValueTransfer?.let(::formatCup) ?: "—", Icons.Outlined.CloudSync, Modifier.weight(1f))
-            }
-
-            Text("Productos por reponer", style = MaterialTheme.typography.titleMedium)
-            when {
-                exactProducts.isEmpty() -> EmptyPanel(
-                    "Inventario exacto no disponible",
-                    "Actualiza el inventario para consultar existencias reales. No se usan cifras aproximadas en este apartado."
-                )
-                lowStockProducts.isEmpty() -> EmptyPanel(
-                    "Existencias dentro del mínimo",
-                    "No hay productos por debajo de su mínimo según la última copia exacta del inventario."
-                )
-                else -> {
                     Text(
-                        "Existencias guardadas en este teléfono · " + lowStockProducts.size + " producto(s) requieren atención",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        if (dashboard == null) "—" else revenue?.let(::formatCup) ?: "Fuera de rango",
+                        color = Color(0xFFFFF7F1),
+                        style = MaterialTheme.typography.displaySmall
                     )
-                    lowStockProducts.take(3).forEach { product ->
-                        DashboardLowStockMetric(product) { vm.setScreen(SCREEN_PRODUCTS) }
+                    Text(
+                        dashboard?.let { "${it.saleCount} ventas confirmadas en $periodLabel" }
+                            ?: "El total aparecerá cuando el servidor confirme las estadísticas.",
+                        color = Color(0xFFE4CFC2),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.16f))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Ticket promedio", color = Color(0xFFD6B8A6), style = MaterialTheme.typography.labelSmall)
+                            Text(if (dashboard == null) "—" else averageTicket?.let(::formatCup) ?: "Fuera de rango", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                        }
+                        Button(
+                            onClick = { vm.setScreen(SCREEN_REPORTS) },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE7C5B0), contentColor = Color(0xFF392319)),
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)
+                        ) { Text("Ver informes", style = MaterialTheme.typography.labelLarge) }
                     }
                 }
             }
 
-            Text("Accesos rápidos", style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                QuickAction("Añadir producto", Icons.Outlined.Add, Modifier.weight(1f)) { vm.setScreen(SCREEN_PRODUCTS) }
-                QuickAction("Ver ventas", Icons.Outlined.History, Modifier.weight(1f)) { vm.setScreen(SCREEN_SALES) }
+            Text("RESUMEN FINANCIERO", color = Color(0xFF9B7059), style = MaterialTheme.typography.labelSmall, letterSpacing = 1.6.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CommerceMetricTile("Efectivo", dashboard?.let { formatCup(it.cashCup) } ?: "—", Icons.Outlined.PointOfSale, Color(0xFF6A8F6D), Modifier.weight(1f))
+                CommerceMetricTile("Transferencias", dashboard?.let { formatCup(it.transferCup) } ?: "—", Icons.Outlined.CloudSync, Color(0xFFBA7958), Modifier.weight(1f))
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                QuickAction("Estadísticas", Icons.Outlined.Assessment, Modifier.weight(1f)) { vm.setScreen(SCREEN_REPORTS) }
-                QuickAction("Crear aviso", Icons.Outlined.Campaign, Modifier.weight(1f)) { vm.setScreen(SCREEN_ANNOUNCEMENTS) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CommerceMetricTile("Ventas", dashboard?.saleCount?.toString() ?: "—", Icons.Outlined.History, Color(0xFFAC7955), Modifier.weight(1f))
+                CommerceMetricTile("Pendientes", state.pendingCount.toString(), Icons.Outlined.CloudOff, Color(0xFFB17C4C), Modifier.weight(1f))
             }
-            Text("Últimas operaciones de hoy", style = MaterialTheme.typography.titleMedium)
+
+            if (dashboard != null) PaymentMixPanel(dashboard.cashCup, dashboard.transferCup)
+
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Rendimiento", style = MaterialTheme.typography.titleLarge, color = Color(0xFF3A271E))
+                    Text("Resultados confirmados por el servidor", style = MaterialTheme.typography.bodySmall, color = Color(0xFF8A766A))
+                }
+                TextButton(onClick = { vm.setScreen(SCREEN_REPORTS) }) { Text("Ver todo", color = Color(0xFF86563E)) }
+            }
+            when {
+                dashboard == null -> EmptyPanel("Informes no disponibles", "No se muestran cifras locales como si fueran totales confirmados.")
+                dashboard.productSales.isEmpty() -> EmptyPanel("Sin productos vendidos", "No hay productos con ventas confirmadas durante este período.")
+                else -> Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    dashboard.productSales.take(3).forEachIndexed { index, item -> DashboardProductMetric(item, index + 1) }
+                }
+            }
+
+            if (dashboard != null) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Equipo destacado", style = MaterialTheme.typography.titleLarge, color = Color(0xFF3A271E))
+                        Text(periodLabel, style = MaterialTheme.typography.bodySmall, color = Color(0xFF8A766A))
+                    }
+                    TextButton(onClick = { vm.setScreen(SCREEN_TEAM) }) { Text("Gestionar", color = Color(0xFF86563E)) }
+                }
+                if (dashboard.workerSales.isEmpty()) {
+                    EmptyPanel("Sin ventas asignadas", "No hay ventas confirmadas de trabajadoras en este período.")
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        dashboard.workerSales.take(3).forEachIndexed { index, item -> DashboardWorkerMetric(item, index + 1) }
+                    }
+                }
+            }
+
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Inventario bajo", style = MaterialTheme.typography.titleLarge, color = Color(0xFF3A271E))
+                    Text(
+                        if (exactProducts.isEmpty()) "Sin existencias exactas en este teléfono" else "${lowStockProducts.size} producto(s) requieren revisión",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF8A766A)
+                    )
+                }
+                TextButton(onClick = { vm.setScreen(SCREEN_PRODUCTS) }) { Text("Abrir", color = Color(0xFF86563E)) }
+            }
+            when {
+                exactProducts.isEmpty() -> EmptyPanel("Datos de stock no disponibles", "Actualiza el inventario para consultar cantidades exactas.")
+                lowStockProducts.isEmpty() -> EmptyPanel("Todo dentro del mínimo", "No hay productos por debajo de su umbral en el inventario exacto local.")
+                else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    lowStockProducts.take(3).forEach { DashboardLowStockMetric(it) { vm.setScreen(SCREEN_PRODUCTS) } }
+                }
+            }
+
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Actividad reciente", style = MaterialTheme.typography.titleLarge, color = Color(0xFF3A271E))
+                TextButton(onClick = { vm.setScreen(SCREEN_SALES) }) { Text("Historial", color = Color(0xFF86563E)) }
+            }
             if (salesToday.isEmpty()) {
-                EmptyPanel("Todavía no hay ventas para hoy", "Las operaciones aparecerán aquí cuando se registren y/o se cargue el historial del servidor.")
+                EmptyPanel("Todavía no hay ventas de hoy", "Las operaciones registradas aparecerán aquí.")
             } else {
-                salesToday.take(5).forEach { SaleRow(it, state.session?.businessTimeZone) }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    salesToday.take(4).forEach { SaleRow(it, state.session?.businessTimeZone) }
+                }
             }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                QuickAction("Inventario", Icons.Outlined.Inventory2, Modifier.weight(1f)) { vm.setScreen(SCREEN_PRODUCTS) }
+                QuickAction("Equipo", Icons.Outlined.Group, Modifier.weight(1f)) { vm.setScreen(SCREEN_TEAM) }
+            }
+            QuickAction("Crear aviso para clientes", Icons.Outlined.Campaign, Modifier.fillMaxWidth()) { vm.setScreen(SCREEN_ANNOUNCEMENTS) }
         } else {
-            Text("Tus productos", style = MaterialTheme.typography.titleMedium)
-            Text("Consulta lo que está disponible y revisa los cambios recientes.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Button(
-                onClick = { vm.setScreen(if (state.session?.role == Roles.WORKER) SCREEN_SELL else SCREEN_CUSTOMER_CATALOG) },
-                modifier = Modifier.fillMaxWidth().height(56.dp)
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF352119))
             ) {
-                Text(if (state.session?.role == Roles.WORKER) "Registrar una venta" else "Ver catálogo")
+                Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("TU TURNO, A TU RITMO", color = Color(0xFFE7C5B1), style = MaterialTheme.typography.labelMedium, letterSpacing = 1.4.sp)
+                    Text("Todo listo para vender", color = Color.White, style = MaterialTheme.typography.headlineSmall)
+                    Text("Busca productos, añade al carrito y registra el pago. Si se cae internet, la venta queda guardada en este teléfono.", color = Color(0xFFE4CFC2), style = MaterialTheme.typography.bodySmall)
+                    Button(
+                        onClick = { vm.setScreen(SCREEN_SELL) },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE7C5B0), contentColor = Color(0xFF392319)),
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(15.dp)
+                    ) { Text("Abrir punto de venta") }
+                }
             }
-            if (state.pendingCount > 0) {
-                InfoPanel("Ventas pendientes", state.pendingCount.toString() + " venta(s) están guardadas localmente y se enviarán al recuperar conexión.", PanelType.INFO)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CommerceMetricTile("Productos", state.products.count { it.active }.toString(), Icons.Outlined.Inventory2, Color(0xFFAC7955), Modifier.weight(1f))
+                CommerceMetricTile("Pendientes", state.pendingCount.toString(), Icons.Outlined.CloudSync, Color(0xFF6A8F6D), Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun CommerceMetricTile(title: String, value: String, icon: ImageVector, accent: Color, modifier: Modifier = Modifier) {
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFCF8)),
+        border = BorderStroke(1.dp, Color(0xFFE7DCD2))
+    ) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(accent.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = accent, modifier = Modifier.size(18.dp))
+            }
+            Text(value, style = MaterialTheme.typography.titleLarge, color = Color(0xFF38241B), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.labelMedium, color = Color(0xFF8A766A))
+        }
+    }
+}
+
+@Composable
+private fun PaymentMixPanel(cash: Long, transfer: Long) {
+    val total = runCatching { Math.addExact(cash, transfer) }.getOrNull()
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFCF8)),
+        border = BorderStroke(1.dp, Color(0xFFE7DCD2))
+    ) {
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Box(Modifier.size(100.dp), contentAlignment = Alignment.Center) {
+                Canvas(Modifier.fillMaxSize()) {
+                    val width = 12.dp.toPx()
+                    drawArc(color = Color(0xFFEDE4DC), startAngle = -90f, sweepAngle = 360f, useCenter = false, style = Stroke(width, cap = StrokeCap.Round))
+                    if (total != null && total > 0L) {
+                        val cashSweep = 360f * cash.coerceAtLeast(0L).toFloat() / total.toFloat()
+                        if (cashSweep > 0f) drawArc(
+                            color = Color(0xFF6A8F6D), startAngle = -90f, sweepAngle = (cashSweep - 2f).coerceAtLeast(0f),
+                            useCenter = false, style = Stroke(width, cap = StrokeCap.Round)
+                        )
+                        val transferSweep = 360f - cashSweep
+                        if (transferSweep > 0f) drawArc(
+                            color = Color(0xFFBA7958), startAngle = -90f + cashSweep + 2f, sweepAngle = (transferSweep - 2f).coerceAtLeast(0f),
+                            useCenter = false, style = Stroke(width, cap = StrokeCap.Round)
+                        )
+                    }
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                    Text(if (total == null) "—" else if (total == 0L) "0" else "100%", color = Color(0xFF38241B), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text("pagos", color = Color(0xFF8A766A), style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                Text("Composición de ingresos", style = MaterialTheme.typography.titleMedium, color = Color(0xFF38241B))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(9.dp).clip(CircleShape).background(Color(0xFF6A8F6D)))
+                    Spacer(Modifier.width(7.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Efectivo", style = MaterialTheme.typography.labelMedium, color = Color(0xFF806E62))
+                        Text(formatCup(cash), style = MaterialTheme.typography.titleSmall, color = Color(0xFF38241B))
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(9.dp).clip(CircleShape).background(Color(0xFFBA7958)))
+                    Spacer(Modifier.width(7.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Transferencia", style = MaterialTheme.typography.labelMedium, color = Color(0xFF806E62))
+                        Text(formatCup(transfer), style = MaterialTheme.typography.titleSmall, color = Color(0xFF38241B))
+                    }
+                }
             }
         }
     }
@@ -930,77 +1042,72 @@ private fun DashboardScreen(state: CafeteriaUiState, vm: CafeteriaViewModel) {
 private fun DashboardLowStockMetric(product: ProductEntity, onClick: () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, warningColor().copy(alpha = 0.35f))
+        shape = RoundedCornerShape(17.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFCF8)),
+        border = BorderStroke(1.dp, Color(0xFFE8D8C9))
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                Modifier.size(38.dp).clip(CircleShape).background(MaterialTheme.colorScheme.tertiaryContainer),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Outlined.WarningAmber, null, tint = MaterialTheme.colorScheme.onTertiaryContainer)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(Color(0xFFF4E5D9)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.WarningAmber, null, tint = Color(0xFFB56F40))
             }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(product.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(product.categoryName, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
-                Text(stockLabel(product), color = warningColor(), style = MaterialTheme.typography.labelMedium)
+                Text(product.name, fontWeight = FontWeight.SemiBold, color = Color(0xFF38241B), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(product.categoryName, color = Color(0xFF927B6E), style = MaterialTheme.typography.labelSmall)
+                Text(stockLabel(product), color = Color(0xFFAD683D), style = MaterialTheme.typography.labelMedium)
             }
-            Text("Ver inventario", color = accentColor(), style = MaterialTheme.typography.labelMedium)
+            Text("Abrir", color = Color(0xFF86563E), style = MaterialTheme.typography.labelMedium)
         }
     }
 }
 
 @Composable
-private fun DashboardProductMetric(item: ProductSalesSummary) {
+private fun DashboardProductMetric(item: ProductSalesSummary, rank: Int = 1) {
     val quantity = buildList {
         if (item.unitQuantity > 0) add(item.unitQuantity.toString() + " " + item.unitName)
         if (item.subunitQuantity > 0) add(item.subunitQuantity.toString() + " " + (item.subunitName ?: "porciones"))
     }.joinToString(" · ").ifBlank { "Sin cantidad" }
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        shape = RoundedCornerShape(17.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFCF8)),
+        border = BorderStroke(1.dp, Color(0xFFE7DCD2))
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(item.productName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(quantity, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(34.dp).clip(CircleShape).background(Color(0xFFEFE0D5)), contentAlignment = Alignment.Center) {
+                Text(rank.toString().padStart(2, '0'), color = Color(0xFF84543B), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
             }
-            Text(formatCup(item.totalCup), color = accentColor(), fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(item.productName, fontWeight = FontWeight.SemiBold, color = Color(0xFF38241B), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(quantity, color = Color(0xFF927B6E), style = MaterialTheme.typography.labelSmall)
+            }
+            Text(formatCup(item.totalCup), color = Color(0xFF754834), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
         }
     }
 }
 
 @Composable
-private fun DashboardWorkerMetric(item: WorkerSalesSummary) {
+private fun DashboardWorkerMetric(item: WorkerSalesSummary, rank: Int = 1) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        shape = RoundedCornerShape(17.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFCF8)),
+        border = BorderStroke(1.dp, Color(0xFFE7DCD2))
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(item.workerName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(item.saleCount.toString() + " ventas confirmadas", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(38.dp).clip(CircleShape).background(Color(0xFFE8D9CE)), contentAlignment = Alignment.Center) {
+                Text(item.workerName.firstOrNull()?.uppercase() ?: "·", color = Color(0xFF754834), fontWeight = FontWeight.Bold)
             }
-            Text(formatCup(item.totalCup), color = accentColor(), fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(item.workerName, fontWeight = FontWeight.SemiBold, color = Color(0xFF38241B), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(item.saleCount.toString() + " ventas confirmadas", color = Color(0xFF927B6E), style = MaterialTheme.typography.labelSmall)
+            }
+            Text(formatCup(item.totalCup), color = Color(0xFF754834), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
         }
     }
 }
-
 @Composable
 private fun SummaryCard(title: String, value: String, icon: ImageVector, modifier: Modifier = Modifier, caution: Boolean = false) {
     Card(
