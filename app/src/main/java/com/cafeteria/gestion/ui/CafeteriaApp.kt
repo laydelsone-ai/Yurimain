@@ -10,6 +10,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -103,6 +104,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -305,28 +308,26 @@ private fun CustomerAuthScreen(state: CafeteriaUiState, vm: CafeteriaViewModel) 
 
 private data class NavEntry(val screen: String, val label: String, val icon: ImageVector)
 
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MainShell(state: CafeteriaUiState, vm: CafeteriaViewModel) {
     val session = state.session
-    if (session == null) {
-        CustomerAuthScreen(state, vm)
-        return
-    }
-    if (session.role == Roles.LOCAL_STATION) {
-        StationScreen(state, vm)
-        return
-    }
+    if (session == null) { CustomerAuthScreen(state, vm); return }
+    if (session.role == Roles.LOCAL_STATION) { StationScreen(state, vm); return }
+
+    val owner = session.role == Roles.OWNER
+    val worker = session.role == Roles.WORKER
     val nav = when (session.role) {
         Roles.OWNER -> listOf(
             NavEntry(SCREEN_HOME, "Inicio", Icons.Outlined.Home),
             NavEntry(SCREEN_PRODUCTS, "Inventario", Icons.Outlined.Inventory2),
+            NavEntry(SCREEN_REPORTS, "Informes", Icons.Outlined.Assessment),
             NavEntry(SCREEN_SALES, "Ventas", Icons.Outlined.History),
-            NavEntry(SCREEN_ANNOUNCEMENTS, "Avisos", Icons.Outlined.Campaign),
             NavEntry(SCREEN_TEAM, "Equipo", Icons.Outlined.Group)
         )
         Roles.WORKER -> listOf(
-            NavEntry(SCREEN_SELL, "Vender", Icons.Outlined.PointOfSale),
+            NavEntry(SCREEN_SELL, "Caja", Icons.Outlined.PointOfSale),
             NavEntry(SCREEN_SALES, "Mis ventas", Icons.Outlined.History),
             NavEntry(SCREEN_PRODUCTS, "Productos", Icons.Outlined.Inventory2)
         )
@@ -335,6 +336,7 @@ private fun MainShell(state: CafeteriaUiState, vm: CafeteriaViewModel) {
             NavEntry(SCREEN_ANNOUNCEMENTS, "Avisos", Icons.Outlined.NotificationsActive)
         )
     }
+
     val syncContext = androidx.compose.ui.platform.LocalContext.current
     var syncError by remember { mutableStateOf<String?>(null) }
     var needsLogin by remember { mutableStateOf(false) }
@@ -348,59 +350,86 @@ private fun MainShell(state: CafeteriaUiState, vm: CafeteriaViewModel) {
     }
     if (showRelogin) ReloginDialog(vm) { showRelogin = false }
     var showQr by remember { mutableStateOf(false) }
-    val canTransfer = session.role == Roles.OWNER || session.role == Roles.WORKER
+    val canTransfer = owner || worker
     if (showQr && canTransfer) QrTransferHub(state, vm, onClose = { showQr = false })
     val snacks = remember { SnackbarHostState() }
     LaunchedEffect(state.message) { state.message?.let { snacks.showSnackbar(it); vm.clearMessage() } }
     LaunchedEffect(state.error) { state.error?.let { snacks.showSnackbar(it); vm.clearMessage() } }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = Color(0xFFF5EFE9),
         topBar = {
             TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color(0xFF2D1C16),
+                    titleContentColor = Color(0xFFFFF6F0),
+                    actionIconContentColor = Color(0xFFFFF6F0)
+                ),
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Image(painterResource(R.drawable.adenium_logo), contentDescription = null, modifier = Modifier.size(42.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Column {
-                            Text("Adenium Coofe", style = MaterialTheme.typography.titleLarge)
+                        Image(
+                            painterResource(R.drawable.adenium_logo),
+                            contentDescription = "Adenium Coofe",
+                            modifier = Modifier.size(38.dp).clip(RoundedCornerShape(12.dp))
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text("ADENIUM COOfE", style = MaterialTheme.typography.titleMedium, color = Color(0xFFFFF6F0), letterSpacing = 1.1.sp)
                             Text(
-                                when (session.role) { Roles.OWNER -> "Administración"; Roles.WORKER -> "Punto de venta"; else -> "Tu cafetería" },
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                                when (session.role) {
+                                    Roles.OWNER -> "PANEL DE ADMINISTRACIÓN"
+                                    Roles.WORKER -> "PUNTO DE VENTA"
+                                    else -> "CAFETERÍA"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFFD8BEB0),
+                                letterSpacing = 1.25.sp
                             )
                         }
                     }
                 },
                 actions = {
-                    if (canTransfer) {
-                        IconButton(onClick = { showQr = true }) { Icon(Icons.Outlined.QrCode2, contentDescription = "Traspaso por QR", tint = accentColor()) }
+                    if (canTransfer) IconButton(onClick = { showQr = true }) {
+                        Icon(Icons.Outlined.QrCode2, contentDescription = "Traspaso por QR", tint = Color(0xFFF3D1BE))
+                    }
+                    if (owner) IconButton(onClick = { vm.setScreen(SCREEN_ANNOUNCEMENTS) }) {
+                        Icon(Icons.Outlined.Campaign, contentDescription = "Avisos", tint = Color(0xFFF3D1BE))
                     }
                     IconButton(onClick = vm::syncNow) {
                         Box {
-                            Icon(if (state.online) Icons.Outlined.CloudSync else Icons.Outlined.CloudOff, contentDescription = "Sincronizar", tint = if (state.online) successColor() else MaterialTheme.colorScheme.onSurfaceVariant)
+                            Icon(
+                                if (state.online) Icons.Outlined.CloudSync else Icons.Outlined.CloudOff,
+                                contentDescription = "Sincronizar",
+                                tint = if (state.online) Color(0xFFB8D5B8) else Color(0xFFE3B49E)
+                            )
                             if (state.pendingCount > 0) {
-                                Badge(Modifier.align(Alignment.TopEnd), containerColor = warningColor(), contentColor = Color.White) { Text(state.pendingCount.toString()) }
+                                Badge(Modifier.align(Alignment.TopEnd), containerColor = Color(0xFFD58C61), contentColor = Color.White) {
+                                    Text(state.pendingCount.toString())
+                                }
                             }
                         }
                     }
-                    IconButton(onClick = { vm.setScreen(SCREEN_SETTINGS) }) { Icon(Icons.Outlined.Settings, contentDescription = "Ajustes") }
+                    IconButton(onClick = { vm.setScreen(SCREEN_SETTINGS) }) {
+                        Icon(Icons.Outlined.Settings, contentDescription = "Ajustes", tint = Color(0xFFFFF6F0))
+                    }
                 }
             )
         },
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+            NavigationBar(containerColor = Color(0xFF2D1C16), tonalElevation = 0.dp) {
                 nav.forEach { entry ->
                     NavigationBarItem(
                         selected = state.screen == entry.screen,
                         onClick = { vm.setScreen(entry.screen) },
-                        icon = { Icon(entry.icon, contentDescription = entry.label) },
-                        label = { Text(entry.label, maxLines = 1, fontSize = 10.sp) },
+                        icon = { Icon(entry.icon, contentDescription = entry.label, modifier = Modifier.size(21.dp)) },
+                        label = { Text(entry.label, maxLines = 1, fontSize = 10.sp, letterSpacing = 0.1.sp) },
                         alwaysShowLabel = true,
                         colors = NavigationBarItemDefaults.colors(
-                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            selectedTextColor = MaterialTheme.colorScheme.primary
+                            indicatorColor = Color(0xFFE7C5B0),
+                            selectedIconColor = Color(0xFF382219),
+                            selectedTextColor = Color(0xFFFFE7DA),
+                            unselectedIconColor = Color(0xFFCDB7AA),
+                            unselectedTextColor = Color(0xFFCDB7AA)
                         )
                     )
                 }
@@ -408,24 +437,39 @@ private fun MainShell(state: CafeteriaUiState, vm: CafeteriaViewModel) {
         },
         snackbarHost = { SnackbarHost(snacks) }
     ) { innerPadding ->
-        Column(Modifier.fillMaxSize().padding(innerPadding)) {
+        Column(Modifier.fillMaxSize().padding(innerPadding).background(Color(0xFFF5EFE9))) {
             val failing = state.pendingCount > 0 && syncError != null
             if (!state.online || state.pendingCount > 0) {
-                Row(
-                    Modifier.fillMaxWidth().background(if (failing) MaterialTheme.colorScheme.errorContainer else if (state.pendingCount > 0) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+                    shape = RoundedCornerShape(15.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (failing) Color(0xFFF5D9D4) else if (state.pendingCount > 0) Color(0xFFF2E0D2) else Color(0xFFE8E2DC)
+                    ),
+                    border = BorderStroke(1.dp, Color(0xFFD9C8BC))
                 ) {
-                    Icon(if (state.pendingCount > 0) Icons.Outlined.CloudSync else Icons.Outlined.CloudOff, null, tint = if (state.pendingCount > 0) warningColor() else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        if (failing) "${state.pendingCount} sin enviar. $syncError"
-                        else if (state.pendingCount > 0) "${state.pendingCount} venta(s) o cambio(s) sin enviar. Están guardados en este teléfono: pásalos por QR o espera a tener internet."
-                        else "Sin internet. Sigue vendiendo: todo queda guardado en este teléfono.",
-                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f)
-                    )
-                    if (failing && needsLogin) TextButton(onClick = { showRelogin = true }) { Text("Entrar de nuevo", color = accentColor()) }
-                    else if (state.pendingCount > 0 && state.online) TextButton(onClick = vm::syncNow, enabled = !state.busy) { Text("Reintentar", color = accentColor()) }
-                    else if (state.pendingCount > 0 && canTransfer) TextButton(onClick = { showQr = true }) { Text("Pasar por QR", color = accentColor()) }
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            if (state.pendingCount > 0) Icons.Outlined.CloudSync else Icons.Outlined.CloudOff,
+                            null,
+                            tint = if (failing) MaterialTheme.colorScheme.error else Color(0xFF81553F),
+                            modifier = Modifier.size(19.dp)
+                        )
+                        Spacer(Modifier.width(9.dp))
+                        Text(
+                            if (failing) "${state.pendingCount} sin enviar. ${syncError}"
+                            else if (state.pendingCount > 0) "${state.pendingCount} operación(es) guardadas en este teléfono."
+                            else "Sin internet. Puedes continuar; los datos nuevos se guardan localmente.",
+                            fontSize = 11.sp, lineHeight = 15.sp, color = Color(0xFF4C362A), modifier = Modifier.weight(1f)
+                        )
+                        if (failing && needsLogin) {
+                            TextButton(onClick = { showRelogin = true }) { Text("Entrar", color = Color(0xFF754834)) }
+                        } else if (state.pendingCount > 0 && state.online) {
+                            TextButton(onClick = vm::syncNow, enabled = !state.busy) { Text("Reintentar", color = Color(0xFF754834)) }
+                        } else if (state.pendingCount > 0 && canTransfer) {
+                            TextButton(onClick = { showQr = true }) { Text("Pasar QR", color = Color(0xFF754834)) }
+                        }
+                    }
                 }
             }
             when (state.screen) {
