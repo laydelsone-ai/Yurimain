@@ -2790,111 +2790,145 @@ private fun AnnouncementEditorDialog(busy: Boolean, businessTimeZone: String, on
     )
 }
 
+
 @Composable
 private fun TeamScreen(state: CafeteriaUiState, vm: CafeteriaViewModel) {
     var showAdd by remember { mutableStateOf(false) }
     val periodLabel = when (state.reportPeriod) {
-        "WEEK" -> "esta semana"
-        "MONTH" -> "este mes"
-        else -> "hoy"
+        "WEEK" -> "Esta semana"
+        "MONTH" -> "Este mes"
+        else -> "Hoy"
     }
     val workerStats = state.dashboard?.workerSales.orEmpty().associateBy { it.workerId }
+    val activeCount = state.team.count { it.active }
 
     Column(
-        Modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        Modifier.fillMaxSize().padding(horizontal = 15.dp, vertical = 13.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Equipo", style = MaterialTheme.typography.headlineMedium)
-                Text("Cuentas, actividad y rendimiento", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("PERSONAS Y ACCESOS", color = Color(0xFF9B7059), style = MaterialTheme.typography.labelSmall, letterSpacing = 1.6.sp)
+                Text("Equipo", style = MaterialTheme.typography.headlineMedium, color = Color(0xFF38241B))
+                Text("Cuentas, actividad y rendimiento de caja", color = Color(0xFF8A766A), style = MaterialTheme.typography.bodySmall)
             }
-            IconButton(onClick = vm::refreshTeam) { Icon(Icons.Outlined.Refresh, "Actualizar equipo") }
+            IconButton(onClick = vm::refreshTeam) { Icon(Icons.Outlined.Refresh, "Actualizar equipo", tint = Color(0xFF754834)) }
         }
-        Text("Rendimiento · " + periodLabel, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(22.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF352119))
         ) {
+            Row(Modifier.fillMaxWidth().padding(17.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("TRABAJADORAS", color = Color(0xFFE7C5B1), style = MaterialTheme.typography.labelSmall, letterSpacing = 1.3.sp)
+                    Text(state.team.size.toString(), color = Color.White, style = MaterialTheme.typography.displaySmall)
+                    Text("Cuentas registradas", color = Color(0xFFE4CFC2), style = MaterialTheme.typography.labelSmall)
+                }
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("ACTIVAS", color = Color(0xFFE7C5B1), style = MaterialTheme.typography.labelSmall, letterSpacing = 1.3.sp)
+                    Text(activeCount.toString(), color = Color(0xFFD4E7D2), style = MaterialTheme.typography.displaySmall)
+                    Text("Con acceso habilitado", color = Color(0xFFE4CFC2), style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Rendimiento", style = MaterialTheme.typography.titleLarge, color = Color(0xFF38241B))
+                Text(periodLabel, style = MaterialTheme.typography.bodySmall, color = Color(0xFF8A766A))
+            }
+            IconButton(onClick = vm::refreshReports, enabled = !state.reportLoading) {
+                Icon(Icons.Outlined.Refresh, "Actualizar rendimiento", tint = Color(0xFF754834))
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             FilterChip(selected = state.reportPeriod == "DAY", enabled = !state.reportLoading, onClick = { vm.refreshReports("DAY") }, label = { Text("Hoy") })
-            FilterChip(selected = state.reportPeriod == "WEEK", enabled = !state.reportLoading, onClick = { vm.refreshReports("WEEK") }, label = { Text("Esta semana") })
-            FilterChip(selected = state.reportPeriod == "MONTH", enabled = !state.reportLoading, onClick = { vm.refreshReports("MONTH") }, label = { Text("Este mes") })
+            FilterChip(selected = state.reportPeriod == "WEEK", enabled = !state.reportLoading, onClick = { vm.refreshReports("WEEK") }, label = { Text("Semana") })
+            FilterChip(selected = state.reportPeriod == "MONTH", enabled = !state.reportLoading, onClick = { vm.refreshReports("MONTH") }, label = { Text("Mes") })
         }
-        if (state.reportLoading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary)
-        state.reportError?.let {
-            InfoPanel("Rendimiento no actualizado", it, PanelType.ERROR)
-        }
-        Button(onClick = { showAdd = true }, modifier = Modifier.fillMaxWidth()) {
+        if (state.reportLoading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Color(0xFF9B6347))
+        state.reportError?.let { InfoPanel("Rendimiento no actualizado", it, PanelType.ERROR) }
+
+        Button(
+            onClick = { showAdd = true },
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF754834), contentColor = Color.White),
+            shape = RoundedCornerShape(15.dp)
+        ) {
             Icon(Icons.Outlined.Add, null)
             Spacer(Modifier.width(8.dp))
             Text("Añadir trabajadora")
         }
+
         if (state.team.isEmpty()) {
-            EmptyPanel("No hay cuentas de trabajadoras cargadas", "Añade una cuenta cuando el servicio esté conectado.")
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                EmptyPanel("No hay cuentas de trabajadoras", "Añade una cuenta cuando el servicio esté conectado.")
+            }
         } else {
             LazyColumn(
                 Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(9.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = PaddingValues(bottom = 12.dp)
             ) {
                 items(state.team, key = { it.id }) { member ->
                     val stats = workerStats[member.id]
                     Card(
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        shape = RoundedCornerShape(21.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFCF8)),
+                        border = BorderStroke(1.dp, Color(0xFFE7DCD2))
                     ) {
-                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(
-                                    Modifier.size(46.dp).clip(CircleShape).background(accentContainerColor()),
+                                    Modifier.size(48.dp).clip(CircleShape).background(Color(0xFFEADBD0)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(Icons.Outlined.Group, null, tint = accentColor(), modifier = Modifier.size(23.dp))
+                                    Text(member.displayName.firstOrNull()?.uppercase() ?: "·", color = Color(0xFF754834), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                                 }
-                                Spacer(Modifier.width(10.dp))
+                                Spacer(Modifier.width(11.dp))
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(member.displayName, fontWeight = FontWeight.SemiBold)
-                                    Text(member.identifier, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(
-                                        if (member.active) "Cuenta activa" else "Cuenta desactivada",
-                                        fontSize = 11.sp,
-                                        color = if (member.active) successColor() else MaterialTheme.colorScheme.error
-                                    )
-                                }
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text(member.role, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    TextButton(
-                                        onClick = { vm.setWorkerActive(member.id, !member.active) },
-                                        enabled = !state.busy
-                                    ) {
-                                        Text(if (member.active) "Desactivar" else "Activar", fontSize = 11.sp)
+                                    Text(member.displayName, color = Color(0xFF38241B), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                                    Text(member.identifier, color = Color(0xFF8A766A), style = MaterialTheme.typography.labelSmall)
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        Box(Modifier.size(7.dp).clip(CircleShape).background(if (member.active) Color(0xFF6F9873) else Color(0xFFB85D50)))
+                                        Text(if (member.active) "Cuenta activa" else "Cuenta desactivada", color = if (member.active) Color(0xFF567A5C) else Color(0xFF9A3D32), style = MaterialTheme.typography.labelSmall)
                                     }
+                                }
+                                TextButton(
+                                    onClick = { vm.setWorkerActive(member.id, !member.active) },
+                                    enabled = !state.busy
+                                ) {
+                                    Text(if (member.active) "Desactivar" else "Activar", color = if (member.active) Color(0xFF9A3D32) else Color(0xFF567A5C))
                                 }
                             }
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            HorizontalDivider(color = Color(0xFFEDE3DA))
                             if (stats != null) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Column {
-                                        Text("Ventas", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Text(stats.saleCount.toString(), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text("VENTAS", color = Color(0xFF9A8679), style = MaterialTheme.typography.labelSmall, letterSpacing = 0.9.sp)
+                                        Text(stats.saleCount.toString(), color = Color(0xFF38241B), style = MaterialTheme.typography.headlineSmall)
                                     }
-                                    Column(horizontalAlignment = Alignment.End) {
-                                        Text("Recaudado · CUP", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Text(formatCup(stats.totalCup), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, color = accentColor())
+                                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text("RECAUDADO", color = Color(0xFF9A8679), style = MaterialTheme.typography.labelSmall, letterSpacing = 0.9.sp)
+                                        Text(formatCup(stats.totalCup), color = Color(0xFF754834), style = MaterialTheme.typography.titleLarge)
                                     }
                                 }
-                                Text(
-                                    "Efectivo " + formatCup(stats.cashCup) + " · Transferencias " + formatCup(stats.transferCup),
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFFEAF0E7)) {
+                                        Text("Efectivo · ${formatCup(stats.cashCup)}", Modifier.padding(horizontal = 8.dp, vertical = 5.dp), color = Color(0xFF58745A), style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFFF3E4D9)) {
+                                        Text("Transferencia · ${formatCup(stats.transferCup)}", Modifier.padding(horizontal = 8.dp, vertical = 5.dp), color = Color(0xFF89583F), style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
                             } else {
                                 Text(
-                                    if (state.dashboard == null) "Rendimiento " + periodLabel + ": no disponible hasta confirmar las estadísticas."
-                                    else "Sin ventas confirmadas " + periodLabel + ".",
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    if (state.dashboard == null) "El servidor no ha confirmado el rendimiento de esta persona durante $periodLabel."
+                                    else "Sin ventas confirmadas durante $periodLabel.",
+                                    color = Color(0xFF8A766A),
+                                    style = MaterialTheme.typography.bodySmall
                                 )
                             }
                         }
@@ -2909,7 +2943,6 @@ private fun TeamScreen(state: CafeteriaUiState, vm: CafeteriaViewModel) {
         onSave = { name, identifier, password -> vm.addWorker(name, identifier, password) { showAdd = false } }
     )
 }
-
 @Composable
 private fun AddWorkerDialog(busy: Boolean, onDismiss: () -> Unit, onSave: (String, String, String) -> Unit) {
     var name by remember { mutableStateOf("") }
