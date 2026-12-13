@@ -1455,25 +1455,26 @@ private fun ProductCommerceTile(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (owner) {
-                    Text(
-                        when {
-                            product.stockIsApproximate -> "Existencias por actualizar"
-                            untrackedPortionOnly -> "Porciones · sin equivalencia"
-                            else -> stockLabel(product)
-                        },
-                        color = if (low) Color(0xFFAC6C43) else Color(0xFF8A766A),
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                } else {
-                    Text(if (out) "No disponible" else "Disponible para venta", color = if (out) Color(0xFF9A3D32) else Color(0xFF638066), style = MaterialTheme.typography.labelSmall)
-                }
+                Text(
+                    when {
+                        product.stockIsApproximate -> "Existencias por actualizar"
+                        untrackedPortionOnly -> "Porciones · sin equivalencia"
+                        out -> "Agotado"
+                        else -> stockLabel(product)
+                    },
+                    color = when {
+                        product.stockIsApproximate || out -> Color(0xFF9A3D32)
+                        low -> Color(0xFFAC6C43)
+                        else -> Color(0xFF638066)
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
             Button(
                 onClick = onSell,
-                enabled = if (owner) true else !out && !product.stockIsApproximate,
+                enabled = !out && !product.stockIsApproximate,
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (owner) Color(0xFF754834) else Color(0xFF3B2A21),
