@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# Only build the newest main commit; avoid multiple Gradle builds competing for runners.
+concurrency:
+  group: adenium-android-build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
